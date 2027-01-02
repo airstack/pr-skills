@@ -78,6 +78,24 @@ conflicting links with the owner. Leave old bundled defaults on starters.
 | `AOS_DOC_ISSUE_TRACKER`, `AOS_DOC_PR_ISSUES` | `issues` |
 | Others, such as `AOS_DOC_DOMAIN` | A repo alias, only if the repo still has the file |
 
+## Documents that agents need
+
+```sh
+aos docs list     # every repo document that the settings, roles and installed pr-* skills point to, and who uses it
+aos docs check    # only the missing and invalid ones, for CI
+```
+
+Look at the list before you move, rename or delete a document. A document that is not listed can still be in use:
+AOS does not follow links between repo documents, and it does not read the repo's own skills or `runtime.local.jsonc`.
+
+- `aos docs check` is for CI. Exit 0 means that each file and heading exists, 1 that one is missing or invalid. Exit 2
+  means that AOS could not read the settings or the skills, so the list is not complete. It needs an installed AOS,
+  but no registered project.
+- Both commands read the settings and the files of the checkout in which they run. So one PR can rename a document and its alias.
+  `aos read` and `aos doctor` take the settings from the primary checkout.
+- `--json` gives all users of each document. `aos docs list --verbose` does this as text.
+- If a PR deletes a document and everything that points to it, the check passes.
+
 ## Role reading
 
 Run `aos setup steering` for a read-only migration proposal including local overrides.

@@ -1,7 +1,7 @@
 import aos
 lazy import argparse
 lazy from importlib import import_module
-from .catalog import DOCTOR, DOCUMENT_READ, EARLY_COMMANDS, UNLOGGED
+from .catalog import DOCTOR, DOCUMENT_READ, DOCUMENTS, EARLY_COMMANDS, UNLOGGED
 from contextlib import redirect_stdout
 from io import StringIO
 from itertools import islice
@@ -598,11 +598,12 @@ def execute(argv, *, started=None, worker=None):
             begin(layers, "--help", "read")
             parser.print_help()
             commands = installed_commands()
-            paths = set(commands.parsers) | set(EARLY_COMMANDS) | set(UNLOGGED) | {DOCUMENT_READ}
+            paths = set(commands.parsers) | set(EARLY_COMMANDS) | set(UNLOGGED) | {DOCUMENT_READ, *DOCUMENTS}
             projects_help = sorted(p for p in UNLOGGED if p.startswith("project "))
             nouns = sorted({p.split()[0] for p in paths if not p.startswith(("-", "project "))})
             print("Commands: " + ", ".join(projects_help + nouns) + ". Use aos <noun> --help.")
             print("Find guides: aos read --dirs · aos read --aliases · aos read --references")
+            print("Repo documents that agents need: aos docs list")
             status, code = 0, "OK"
             return status
         path = " ".join(words[:2])
@@ -622,16 +623,23 @@ def execute(argv, *, started=None, worker=None):
             if words[:1] in (["serve"], ["link"]):
                 from aos.net.manage import command
                 result, warnings = command(words, flags.dry_run)
-            elif words[:1] == [DOCUMENT_READ]:
-                from aos.docs.command import command
+            elif words[:1] in ([DOCUMENT_READ], ["docs"]):
+                if words[0] == "docs":
+                    from aos.docs.inventory import command
 
-                path = "read"
+                    path = path if path in DOCUMENTS else "docs"
+                else:
+                    from functools import partial
+
+                    from aos.docs.command import command
+
+                    path, command = DOCUMENT_READ, partial(command, linked=bool(spoke))
                 try:
                     layers = spoke or projects.resolve(settings_only=True, warn=warn)
                 except Exception:
                     layers = None
                 begin(layers, path, "read")
-                result, read_status, read_code = command(words[1:], structured, linked=bool(spoke))
+                result, read_status, read_code = command(words[1:], structured)
                 outcome = read_status, read_code
                 warnings = []
             elif words[:1] == ["setup"]:

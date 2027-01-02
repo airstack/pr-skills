@@ -132,6 +132,217 @@ class Doctor(DoctorCases):
         (self.checkout / "large.md").write_bytes(b"x" * (8 << 20))
         self.assertEqual(self.run_doctor(1)["problems"][0]["message"], "Reference check partial")
 
+    def documents(self, action="list", status=0):
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["--json", "docs", action]), status, output.getvalue())
+        data = json.loads(output.getvalue())
+        self.assertEqual((data["command"], data["exit"]), ("docs " + action, status))
+        keys = {"target", "path", "kind", "heading", "lines", "status", "reason", "used_by"}
+        for item in data["result"]["documents"]:
+            self.assertEqual(item.keys(), keys)
+            for user in item["used_by"]:
+                self.assertEqual(user.keys(), {"type", "name", "source", "line", "load", "via"})
+        return data["result"], {d["target"]: d for d in data["result"]["documents"]}
+
+    def text(self, *words, status=0):
+        with redirect_stdout(StringIO()) as output:
+            self.assertEqual(main(["docs", *words]), status)
+        return output.getvalue().splitlines()
+
+    def users(self, item):
+        return [(u["type"], u["name"], u["load"], u["via"]) for u in item["used_by"]]
+
+    def test_documents_name_every_user(self):
+        self.aliases["protocol"] = "pr:protocol.md"
+        self.aliases["focus"] = "docs:policy.md#Review focus"
+        self.aliases["machine"] = "machine:AGENTS.local.md"
+        self.aliases["memory"] = "aos:starters/memory.md"
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+        (self.checkout / "docs/two parts.md").write_text("# One\n\n## Two parts\n")
+        (self.checkout / "docs/old.md").write_text("[unlisted](linked.md)\n")
+        (self.checkout / "docs/start.md").write_text("Start\n")
+        (self.pr / "ours.md").write_text("Ours\n")
+        self.aliases["ours"] = "pr:ours.md"
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+        (self.config / "runtime.jsonc").write_text(json.dumps({"roles": {
+            "*": {"startup": {"inject": ["@protocol", {"text": "Words"}]}},
+            "owner": {"startup": {"inject": ["docs:two parts.md#two-parts"],
+                                  "instructions": ["Words", {"file": "docs:start.md"}]},
+                      "references": [{"file": "@focus", "description": "Why"}, "docs/policy.md:1-2"]},
+            "ruler": {"reads": ["docs:old.md"]},
+        }}))
+        (self.config / "runtime.local.jsonc").write_text('{"roles":{"owner":{"references":["docs:gone.md"]}}}')
+        data, found = self.documents()
+        self.assertEqual((data["complete"], data["problems"], data["errors"]), (True, 0, []))
+        self.assertIn("the repo's own skills", data["not_checked"])
+        focus = found["docs/policy.md#review-focus"]
+        self.assertEqual((focus["path"], focus["kind"], focus["heading"]), ("docs/policy.md", "section", "review-focus"))
+        self.assertEqual(self.users(focus), [("alias", "focus", None, None), ("role", "owner", "on_demand", "@focus")])
+        self.assertEqual(self.users(found["docs/two parts.md#two-parts"]), [("role", "owner", "start", None)])
+        self.assertEqual(self.users(found["docs/start.md"]), [("role", "owner", "start", None)])
+        self.assertEqual(self.users(found["docs/agents/pr/ours.md"]), [("alias", "ours", None, None)])
+        self.assertEqual(found["docs/policy.md:1-2"]["lines"], "1-2")
+        self.assertEqual(self.users(found["docs/old.md"]), [("role", "ruler", "start", None)])
+        self.assertEqual(self.users(found["docs/"]), [("setting", "docs.docs", None, None)])
+        skill = next(u for u in found["docs/policy.md"]["used_by"] if u["type"] == "skill")
+        line = (self.checkout / skill["source"]).read_text().splitlines()[skill["line"] - 1]
+        self.assertIn(skill["via"], line)
+        self.assertFalse([t for t in found if "linked" in t or "gone" in t or "protocol.md" in t or "aos:" in t])
+        lines = self.text("list")
+        self.assertIn("docs/old.md · role ruler (at start)", lines)
+        self.assertIn("docs/policy.md#review-focus · @focus · role owner (on demand)", lines)
+        self.assertIn("'docs/two parts.md#two-parts' · role owner (at start)", lines)
+        self.assertIn("more skill lines (--verbose)", "\n".join(lines))
+        self.assertNotIn("(--verbose)", "\n".join(self.text("list", "--verbose")))
+        self.assertEqual(lines[-1], "A document that is not listed can still be in use.")
+        self.assertEqual(len(self.text("check")), 1)
+        self.assertEqual(self.documents("check")[0], data)
+
+    def test_documents_name_what_is_missing(self):
+        self.aliases["lost"] = "docs:lost.md"
+        self.configure({"pr": "docs/agents/pr", "docs": "docs", "extra": "nowhere"})
+        (self.config / "runtime.jsonc").write_text(json.dumps({"roles": {
+            "*": {"startup": {"inject": []}},
+            "owner": {"startup": {"inject": ["docs:policy.md#Gone part"]}, "references": ["@lost", "@nobody"]},
+        }}))
+        with (self.pr / "protocol.md").open("a") as stream:
+            stream.write("\n`aos read pr:broken.md docs:cited.md aos:gone.md`\n" + "`aos read docs:cited.md`\n" * 3)
+        self.documents()
+        data, found = self.documents("check", 1)
+        self.assertEqual({t: (d["status"], d["reason"]) for t, d in found.items() if d["status"] != "ok"}, {
+            "docs/lost.md": ("file_missing", None), "docs/policy.md#Gone part": ("heading_missing", None),
+            "@nobody": ("invalid", "unknown_alias"), "nowhere/": ("file_missing", None),
+            "docs/agents/pr/broken.md": ("file_missing", None), "docs/cited.md": ("file_missing", None),
+            "aos:gone.md": ("file_missing", None),
+        })
+        self.assertEqual(data["problems"], 7)
+        self.assertEqual((found["@nobody"]["path"], found["@nobody"]["kind"]), (None, None))
+        lines = self.text("check", status=1)
+        self.assertEqual(len(lines), 8)
+        self.assertIn("INVALID unknown alias · @nobody · role owner (on demand)", lines)
+        self.assertIn("MISSING file · docs/lost.md · @lost · role owner (on demand)", lines)
+        self.assertIn("MISSING heading · 'docs/policy.md#Gone part' · role owner (at start)", lines)
+        self.assertEqual(next(x for x in lines if "cited.md" in x).count("protocol.md:"), 4)
+        self.assertIn("6 missing · 1 invalid", lines[-1])
+        self.assertTrue(self.text("list")[0].startswith(("MISSING", "INVALID")))
+        problems = self.run_doctor(1)["problems"]
+        messages = " | ".join(p["message"] for p in problems)
+        for name in ("docs:policy.md#gone-part · heading_not_found", "docs:lost.md · not_found",
+                     "@nobody · unknown_alias", "docs:cited.md"):
+            self.assertIn(name, messages)
+        self.assertIn("aos docs check", [p["next"] for p in problems])
+
+    def test_documents_are_incomplete_when_a_source_cannot_be_read(self):
+        runtime, manifest = self.config / "runtime.jsonc", self.checkout / ".agents/skills/.aos-skills"
+        skill = self.checkout / ".agents/skills/pr-owner/SKILL.md"
+        names = json.loads(manifest.read_text())
+        bad = lambda key: json.dumps(names | dict(files=names["files"] | {key: "0" * 64}))
+        for path, content, name in (
+                                    (runtime, None, "runtime.jsonc"), (self.pr / "landing.md", None, "pr-protocol/landing.md"),
+                                    (runtime, '{"roles":{"owner":{"reads":[2,"gone.md"]}}}', "reads"),
+                                    (runtime, '{"roles":{"owner":{"reads":"gone.md"}}}', "reads"),
+                                    *((manifest, bad(key), "Invalid skill path") for key in
+                                      ("../x.md", "pr-a/\0.md", "custom/SKILL.md", "pr-a//x.md", "pr-a.md")),
+                                    (runtime, '{"roles":{"owner":{"timeout":1' + "0" * 400 + "}}}", "runtime.jsonc"),
+                                    (manifest, bad(""), "Invalid skill path"), (manifest, '{"files":[]}', ".aos-skills"),(runtime, "{", "runtime.jsonc"), (manifest, None, ".agents/skills"),
+                                    (runtime, '{"roles":{"owner":{"references":[7]}}}', "roles"),
+                                    (self.project, "[", "project.jsonc"), (skill, None, "pr-owner/SKILL.md")):
+            with self.subTest(name=name):
+                before = path.read_bytes() if path.exists() else None
+                path.unlink(missing_ok=True) if content is None else path.write_text(content)
+                for action in ("list", "check"):
+                    data, _ = self.documents(action, 2)
+                    self.assertFalse(data["complete"])
+                    self.assertIn(name, " ".join(data["errors"]))
+                self.assertIn("NOT COMPLETE", "\n".join(self.text("check", status=2)))
+                path.unlink(missing_ok=True) if before is None else path.write_bytes(before)
+        self.documents("check")
+
+    def test_linked_settings_and_skills_are_not_followed(self):
+        outside = self.checkout.parent / "outside"
+        for path in (self.config / "runtime.jsonc", self.checkout / ".agents/skills/pr-owner"):
+            path.rename(outside)
+            path.symlink_to(outside)
+            self.assertIn(path.name, " ".join(self.documents("check", 2)[0]["errors"]))
+            path.unlink()
+            outside.rename(path)
+        self.documents("check")
+
+    def test_linked_protocol_directory_is_not_followed(self):
+        self.pr.rename(self.checkout / "docs/real")
+        self.pr.symlink_to("../real")
+        errors = " ".join(self.documents("check", 2)[0]["errors"])
+        self.assertIn("pr-protocol/protocol.md", errors)
+        self.assertIn("linked skill file", errors)
+
+    def test_documents_with_similar_selectors_stay_apart(self):
+        docs = self.checkout / "docs"
+        (docs / "a.md").write_text("# One\n")
+        (docs / "a.md#missing").write_text("A file\n")
+        (docs / "link.md").symlink_to("a.md")
+        for names in (("docs:a.md#missing", "docs:link.md#missing"), ("docs:link.md#missing", "docs:a.md#missing")):
+            self.aliases = dict.fromkeys(STANDARD_ALIASES, "docs:policy.md") | dict(zip(("one", "two"), names))
+            self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+            data, found = self.documents("check", 1)
+            self.assertEqual(data["problems"], 1)
+            self.assertEqual((found["docs/a.md#missing"]["kind"], found["docs/a.md#missing"]["status"]), ("file", "ok"))
+            self.assertEqual(found["docs/link.md#missing"]["status"], "heading_missing")
+
+    def test_documents_follow_the_rules_of_the_reader(self):
+        self.aliases |= dict(folder="docs", pattern="docs:policy.md:/Review/", slash="docs:policy.md/")
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+        (self.config / "runtime.jsonc").write_text(json.dumps({"roles": {
+            "*": {"startup": {"inject": []}}, "owner": {"references": ["@folder", "@pattern"]}}}))
+        with (self.pr / "protocol.md").open("a") as stream:
+            stream.write("\n`aos read 'docs:gone.md:/x.*/'` `aos read 'docs:open.md` `aos read docs:<n>.md aos:gone.md:2-3`\n")
+        data, _ = self.documents("check", 1)
+        wrong = [(d["target"], d["status"], d["used_by"][0]["type"]) for d in data["documents"] if d["status"] != "ok"]
+        self.assertCountEqual(wrong, [
+            ("docs/", "invalid", "role"), ("docs/policy.md", "invalid", "role"), ("docs/policy.md/", "file_missing", "alias"),
+            ("docs/gone.md", "file_missing", "skill"), ("aos read 'docs:open.md", "invalid", "skill"),
+            ("aos:gone.md:2-3", "file_missing", "skill"),
+        ])
+
+    def test_documents_use_one_checkout_without_registration(self):
+        import subprocess
+
+        git = lambda *args: subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "core.hooksPath=/dev/null", *args],
+            check=True, capture_output=True)
+        git("add", "-A")
+        git("commit", "-qm", "one")
+        tree, clone = self.checkout.parent / "tree", self.checkout.parent / "clone"
+        git("worktree", "add", "-q", "-b", "rename", str(tree))
+        with chdir(tree):
+            (tree / "docs/policy.md").rename(tree / "docs/rules.md")
+            self.documents("check", 1)
+            project = tree / ".aos/config/project.jsonc"
+            project.write_text(project.read_text().replace("docs:policy.md", "docs:rules.md"))
+            self.assertIn("docs/rules.md", self.documents("check")[1])
+            # Doctor reads the settings of the primary checkout.
+            self.assertIn("settings of the primary checkout",
+                          " ".join(p["message"] for p in self.run_doctor(1)["problems"]))
+            git("add", "-A")
+            git("commit", "-qm", "two")
+        git("clone", "-q", "-b", "rename", str(self.checkout), str(clone))
+        home = str(self.checkout.parent / "empty")
+        with chdir(clone), patch.dict(os.environ, AIRSTACK_AOS_HOME=home):
+            self.documents("check")
+            self.assertFalse(Path(home).exists())
+
+    def test_documents_usage(self):
+        for words in ([], ["show"], ["check", "--verbose"], ["list", "x"]):
+            with redirect_stdout(StringIO()), patch("sys.stderr", StringIO()) as error:
+                self.assertEqual(main(["docs", *words]), 2, words)
+            self.assertIn("aos docs --help", error.getvalue())
+        text = "\n".join(self.text("--help"))
+        self.assertIn("aos docs check [--json]", text)
+        self.assertIn("Not checked: links between repo documents", text)
+        with redirect_stdout(StringIO()) as output:
+            main(["--help"])
+        self.assertIn(" docs,", output.getvalue())
+        self.assertIn("aos docs list", output.getvalue())
+
     def test_docs_partial(self):
         for i in range(257):
             (self.pr / f"{i}.md").touch()

@@ -182,12 +182,14 @@ def state(layers, result, problem, shared=False):
         problem("History gaps or losses", "aos events status")
 
 
-def documents(checkout, project, result, problems, roles=None, sources=None, runtime=None):
+def documents(checkout, project, result, problems, roles=None, sources=None, runtime=None, primary=None):
     from aos.docs.check import Checker, installed
     from aos.docs.roots import Roots
 
     roots = Roots(checkout, project["docs"], project["docAliases"])
     checker = Checker(roots)
+    # A worktree can have renamed a document together with its alias.
+    origin_note = " · settings of the primary checkout" if primary not in (None, roots.checkout) else ""
     result["docs"] = checker.run(installed(roots), roles)
     if roles and any(r.keys() & {"startup", "references", "format"} for r in roles.values()):
         from aos.docs.steering import enabled, origin, render
@@ -205,7 +207,12 @@ def documents(checkout, project, result, problems, roles=None, sources=None, run
                 key = origin(entry)
                 if reason and (key, reason) not in seen:
                     seen.add((key, reason))
-                    problems.append(dict(message=f"{key}: {reason}", next="aos seat protocol " + role))
+                    name = entry.get("target") or ("@" + entry["alias"] if "alias" in entry else "")
+                    problems.append(dict(
+                        message=f"{key}: {name + ' · ' if name else ''}{reason}{origin_note}",
+                        # The list leaves the settings of one machine out.
+                        next="aos docs check" if "error" in entry and entry["source"] != "runtime.local.jsonc"
+                        else "aos seat protocol " + role))
         for message in dict.fromkeys(setup.problems):
             problems.append(dict(message=message, next="aos read 'aos:setup.md#parts-for-one-setup'"))
     unmapped = {p["target"] for p in checker.problems if p["reason"] == "unmapped_alias"}
@@ -215,7 +222,7 @@ def documents(checkout, project, result, problems, roles=None, sources=None, run
         if item["source"].startswith("roles."):
             import shlex
 
-            message = "{source} {target} · {reason}".format(**item)
+            message = "{source} {target} · {reason}".format(**item) + origin_note
             if item["reason"] == "heading_not_found":
                 target = roots.aliases.get(item["target"].removeprefix("@"), item["target"])
                 command = "aos read --toc " + shlex.quote(target.rpartition("#")[0])
@@ -225,8 +232,8 @@ def documents(checkout, project, result, problems, roles=None, sources=None, run
             message = item["target"] + " unmapped"
             command = "aos read 'aos:setup.md#aliases-and-starters'"
         else:
-            message = "{source}:{line} cites {target} · {reason}".format(**item)
-            command = "aos read --dirs"
+            message = "{source}:{line} cites {target} · {reason}".format(**item) + origin_note
+            command = "aos docs check"
         problems.append(dict(item, message=message, next=command))
     if checker.partial:
         problems.append(dict(message="Reference check partial", next="aos read --dirs"))
@@ -260,7 +267,7 @@ def diagnose():
             problem("Invalid checkout launcher", "aos setup list")
         layers = config.read_checkout(primary, inspecting=inspecting)
         documents(layout[2], layers["project"], result, problems, layers["runtime"]["roles"], layers["sources"],
-                  layers["runtime"])
+                  layers["runtime"], primary.parents[1].resolve())
         target = launcher["pin"] = layers["project"].get("aos")
         if target:
             for name in ("running", "shim"):
