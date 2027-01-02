@@ -145,6 +145,8 @@ def own_file(found):
 # A worker takes its lease only after its imports. Until then the reservation keeps the job from
 # the other waits. It covers a slow start and ends long before a normal lease if the worker dies.
 RESERVE_SECONDS = 15
+# The reservation is optional work in a wait. It must not hold up mail while the database is busy.
+RESERVE_WAIT = 0.25
 
 
 class Duties:
@@ -236,16 +238,21 @@ class Duties:
                 and checkpoint_due(self.host.store, seconds))
 
     def reserve(self, job, kind, key):
-        """Take the lease of a job for the worker that starts next. Return whether this wait got it."""
+        """Take the lease of a job for the worker that starts next.
+
+        Return True if this wait got it, False if another one has it and None if the database is busy.
+        After None, stop the turn: the next job would wait for the same database.
+        """
         token = "reserved:" + uid()
         seconds = min(RESERVE_SECONDS, self.host.policy.lease)
         try:
-            lease = self.host.store.write(lambda tx: claims.acquire(tx, kind, key, token, seconds))
+            lease = self.host.store.write(lambda tx: claims.acquire(tx, kind, key, token, seconds),
+                                          deadline=time.monotonic() + RESERVE_WAIT)
         except Failure as exc:
             # A wait must survive a busy database. The job stays due.
             if exc.code not in ("STATE_BUSY", "BUDGET", "STORAGE", "STATE_FULL"):
                 raise
-            return False
+            return None
         if lease:
             self.reserved[job] = token
         return bool(lease)
@@ -307,10 +314,11 @@ class Duties:
         elif None not in self.active and self.checkpoint_due():
             key = None
             # A worker that dies leaves the file old. Do not start one each turn.
-            self.checkpoint_at = (
-                time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
+            reserved = self.reserve(key, "checkpoint", host.store.project)
+            self.checkpoint_at = time.monotonic() + (
+                host.layers["machine"]["checkpoint_seconds"] if reserved else SCAN_SECONDS
             )
-            if not self.reserve(key, "checkpoint", host.store.project):
+            if not reserved:
                 return more
         elif serving and "fallback" not in self.active and fallback.due(host.store):
             key = "fallback"
@@ -358,7 +366,10 @@ class Duties:
                 provider = json.loads(source)["provider"]
                 if key not in self.active and provider in host.providers:
                     # Another wait can take the job after this scan. Then try the next one.
-                    if not self.reserve(key, *(("batch", host.store.project) if batch else ("poll", key))):
+                    reserved = self.reserve(key, *(("batch", host.store.project) if batch else ("poll", key)))
+                    if reserved is None:
+                        return more
+                    if not reserved:
                         busy = busy or batch
                         continue
                     if batch:
