@@ -69,6 +69,44 @@ class Bodies:
                           dict(now=now, cutoff=self.cutoff, file=file))
 
 
+class Questions:
+    """End the reply duty of GitHub comments from before the end of their PR or issue.
+
+    An acknowledged copy closes. An unread copy stays open as information. A later reopening restores neither.
+    The search reads every open question, so it runs before the write, as in `Bodies`.
+    """
+
+    GRACE = 3600  # A seat can still answer a question that came just before the end.
+    # The time is GitHub's. An import can be later than the end, and an edit after the end is a new question.
+    DUE = """SELECT o.event,o.seat FROM obligations o CROSS JOIN messages m ON m.id=o.subject
+        CROSS JOIN topics t ON t.id=m.topic CROSS JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
+        WHERE o.closed IS NULL AND o.needs_response AND t.ended_at<=:cutoff
+        AND p.visibility='import' AND p.kind='ask' AND EXISTS (
+            SELECT 1 FROM facts f WHERE f.topic=t.id AND f.kind='comment' AND f.subject=o.subject
+            AND NOT f.deleted AND unixepoch(f.updated)<=t.ended_at)"""
+
+    def __init__(self, now):
+        self.cutoff, self.found = now - self.GRACE, []
+
+    def find(self, db, limit):
+        self.found = [row[0] for row in db.execute(self.DUE + " LIMIT :limit", dict(cutoff=self.cutoff, limit=limit))]
+
+    def __call__(self, tx, now, limit):
+        db, ended = tx.db, set()
+        for event in self.found[:limit]:
+            row = db.execute(self.DUE + " AND o.event=:event", dict(cutoff=self.cutoff, event=event)).fetchone()
+            if not row:
+                continue
+            ended.add(row["seat"])
+            db.execute("DELETE FROM obligation_reasons WHERE event=? AND closure=?", (event, tx.routing.reply))
+            db.execute(
+                """UPDATE obligations SET needs_response=0,urgent=0,
+                   closed=CASE WHEN acknowledged IS NOT NULL THEN 'ack' END WHERE event=?""", (event,),
+            )
+        for seat in ended:
+            waits.clear_if_finished(tx, seat)
+
+
 def release_pins(tx, now, limit):
     db = tx.db
     # Expiry forbids dispatch. Keep only files still owned by a possible sender.
@@ -106,6 +144,7 @@ def batches(settings, now):
 
     yield mail.expire_messages, 32
     yield mail.expire_obligations, 64
+    yield Questions(now), 32
     yield release_pins, 64
     yield Bodies(now - settings["acked_days"] * 86400), 64
     for key, sql in CLOCKS.items():
@@ -119,7 +158,7 @@ def compact(tx, now, limit, *, sql, cutoff):
 
 
 def batch(store, check, clock, now, limit):
-    if isinstance(clock, Bodies):
+    if isinstance(clock, (Bodies, Questions)):
         clock.find(store.db, limit)
 
     def apply(tx):
