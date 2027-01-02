@@ -9,7 +9,8 @@ No repository change is required. The skills did not change.
 
 - **A lost wake no longer blocks a seat.** When AOS could not confirm a wake, it stopped all automatic wakes of that seat
   until the seat acted by itself. A settled seat never does that if the message was lost. Now AOS reads the thread again
-  about two minutes later. If the message did not arrive, AOS wakes the seat once more. Without proof the hold stays. (#572)
+  about two minutes later. If T3 shows a settled thread and no new run, AOS wakes the seat once more. Without this proof
+  the hold stays. (#572)
 
 ## v0.10.45 — 2027-01-02
 

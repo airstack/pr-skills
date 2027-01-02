@@ -2,6 +2,7 @@
 
 from collections import Counter
 import json
+import random
 import time
 
 from aos.sdk import WakeNotReserved, WakeUncertain
@@ -113,20 +114,26 @@ def recover(tx, seat):
         uncertain(tx, seat, *hold)
 
 
+# Uncertain wakes that a read can settle now. After a reboot, the clock starts at zero, so the time since the boot counts.
+LOST = """SELECT l.key,l.holder FROM leases l JOIN threads t ON t.seat=l.key
+          WHERE l.kind='wake-run' AND t.wake_error='uncertain' AND l.boot=t.wake_boot AND l.until=t.wake_until
+          AND :now>=:arrival+CASE WHEN l.boot=:boot THEN l.until ELSE 0 END"""
+
+
 def settle_absent(tx, seat, run, sampled):
     """End an uncertain wake if a later read proves that the message did not arrive.
 
     A message unsettles the thread and starts a run. The caller saw a settled thread. The same latest
     run as before the send is the proof. Without it the hold stays.
     """
-    saved = tx.db.execute(
-        """SELECT l.holder,l.boot,l.until FROM threads t JOIN leases l ON l.kind='wake-run' AND l.key=t.seat
-           WHERE t.seat=? AND t.wake_error='uncertain' AND l.boot=t.wake_boot AND l.until=t.wake_until""",
-        (seat,)).fetchone()
-    if not run or not saved or sampled[0] == saved["boot"] and sampled[1] < saved["until"] + ARRIVAL:
+    saved = tx.db.execute(LOST + " AND l.key=:seat",
+                          dict(boot=sampled[0], now=sampled[1], arrival=ARRIVAL, seat=seat)).fetchone()
+    if not run or not saved:
         return
     previous, before, through, tries = json.loads(saved["holder"])
     if run != previous:
+        # Another run started, so no later read can prove the loss.
+        tx.db.execute("DELETE FROM leases WHERE kind='wake-run' AND key=?", (seat,))
         return
     tx.db.execute("UPDATE threads SET wake_error=NULL WHERE seat=?", (seat,))
     seats.clear_alerts(tx, seat, force=True)
@@ -158,7 +165,8 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
     if current["process"] and waits.live(current):
         return
     absent = False
-    if not deferred and current["availability"] == "dormant" and current["wake_error"] == "uncertain":
+    if (not deferred and current["availability"] == "dormant" and current["wake_error"] == "uncertain"
+            and not claims.away(current, tx.machine_id)):
         absent = settle_absent(tx, seat, state.get("latest_run"), sampled)
         current = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
     availability = current["availability"]
@@ -283,6 +291,11 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             listed[key] = {}
             failed[key] = failure(reason)
 
+    # A listing has no run. Settle a few uncertain wakes with individual reads. Choose by chance, so that reads that
+    # fail each time cannot keep out the others, and leave a read for threads without a listing.
+    lost = {row["key"] for row in store.db.execute(LOST, dict(boot=sampled[0], now=sampled[1], arrival=ARRIVAL))}
+    lost = [row["seat"] for row in batch if row["seat"] in lost]
+    lost = set(random.sample(lost, min(len(lost), MAX_SHOWS - 1)))
     unknown = Counter(row["provider"] for row in batch if not row["project"])
     for row in batch:
         if time.monotonic() >= deadline:
@@ -308,9 +321,7 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             detail = observe(adapter, row)
             if detail and "launch" in detail:
                 state = dict(state, launch=detail["launch"])
-        if (row["wake_error"] == "uncertain" and state and state.get("availability") == "dormant"
-                and not state.get("latest_run")):
-            # A listing can omit the run that settles the wake.
+        if row["seat"] in lost and state and state.get("availability") == "dormant" and not state.get("latest_run"):
             detail = observe(adapter, row)
             if detail and "availability" in detail:
                 state = detail

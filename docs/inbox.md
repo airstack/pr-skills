@@ -169,8 +169,8 @@ Recipients with the same result share one entry. `(auto-retired)` after a name m
 | `not woken · for information only` | The recipient only reads this topic. Use `aos inbox ask` if you need an answer. |
 | `wake uncertain · check the thread` | The wake may have arrived. Check the thread in T3 before you send again. |
 
-After an uncertain wake, AOS stops automatic wakes for that seat until it shows activity. About two minutes after the wait
-for an answer ends, AOS reads the thread again. If the thread is still settled and has no new run, the message did not
-arrive. AOS then wakes the seat once more for the same mail. If that wake is lost too, the supervisor gets a `STRANDED`
-notice with the thread to contact, and only newer mail starts another wake.
+After an uncertain wake, AOS stops automatic wakes for that seat until it shows activity or AOS can prove that the
+message was lost. AOS reads the thread again about two minutes later. The proof is a settled thread whose latest run is
+still the run from before the wake. AOS then wakes the seat once more, if the mail can still start a turn. If no wake
+follows or the second one is lost too, the supervisor gets a `STRANDED` notice. Then only newer mail starts a wake.
 Set `"wake": "off"` in `runtime.jsonc` to turn wakes off. See [T3 Code](t3.md).

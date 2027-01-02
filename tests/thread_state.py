@@ -41,7 +41,7 @@ def call(command, arg, *args):
             ids = [key for key, path in projects.items() if path == arg]
         elif arg == "other" and "LIST_IDS" not in os.environ:
             ids = ["target", "elsewhere"]
-        return {"threads": [state(key) for key in ids]}
+        return {"threads": [{k: v for k, v in state(key).items() if k != "latestRunId"} for key in ids]}
     if command == "send":
         with log.with_suffix("." + arg).open("ab") as f:
             f.write(b"x")

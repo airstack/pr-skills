@@ -2504,26 +2504,75 @@ class Reach(CoordinationCase):
         self.sample()
         self.lose_wake()
         original = self.adapter.threads.evidence
-        for change in (dict(latest_run="later"), dict(latest_run=None), dict(availability="idle-unsettled")):
+        for change in (dict(latest_run=None), dict(availability="idle-unsettled"), dict(latest_run="later")):
             with self.subTest(change), patch.object(
                     type(self.adapter.threads), "evidence", lambda _, *a, **k: original(*a, **k) | change):
                 self.expire_hold()
                 self.sample_and_deliver()
                 self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
-        # A listing without the run needs the individual read. Its failure is no proof.
-        with patch.object(type(self.adapter), "summaries", lambda *_: {"target": dict(
-                status="completed", availability="dormant", settled=True, archived=False)}):
-            os.environ["TEST_MODE"] = "fail-read"
-            self.expire_hold()
-            self.sample_and_deliver()
-            self.assertEqual(tuple(self.row("SELECT wake_error,availability FROM threads")), ("uncertain", "dormant"))
-            os.environ["TEST_MODE"] = "settled"
-        # A hold of an earlier release has no saved run.
-        self.db.execute("DELETE FROM leases WHERE kind='wake-run'")
+        # Another run started. This and a hold of an earlier release cost no more reads.
+        self.assertIsNone(self.row("SELECT 1 FROM leases WHERE kind='wake-run'"))
+        reads = sum(c[0] == "read" for c in self.calls())
         self.expire_hold()
         self.sample_and_deliver()
         self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
         self.assertEqual(self.sends(), 1)
+        self.assertEqual(sum(c[0] == "read" for c in self.calls()), reads)
+
+    def test_09_reboot_keeps_the_time_for_a_late_arrival(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        row = dict(self.row("SELECT *,id AS seat FROM presence WHERE id=?", self.seat))
+        settle = lambda uptime: self.host.store.write(
+            lambda tx: reach.settle_absent(tx, row["seat"], "old", ("new-boot", uptime)))
+        self.assertFalse(settle(reach.ARRIVAL - 1))
+        self.assertTrue(settle(reach.ARRIVAL + 1))
+
+    def test_09_sample_from_before_an_outage_settles_nothing(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        self.expire_hold()
+        with patch.object(reach.claims, "away", lambda row, here, *, sample=True: "outage" if sample else None):
+            self.sample()
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+
+    def test_09_failing_reads_do_not_keep_out_other_lost_wakes(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        # Three more seats whose reads always fail come first.
+        names = [c for c in "xyz"]
+        row = dict(self.row("SELECT * FROM threads"))
+        for name in names:
+            self.people[name] = replace(self.people["b"], native="n-" + name, thread=name)
+            self.run_as(name, "seat", "start", "owner")
+            seat = self.token(name).seat
+            self.db.execute("""UPDATE threads SET project=?,availability='dormant',refreshed_at=1,wake_error='uncertain',
+                               wake_boot=?,wake_until=? WHERE seat=?""",
+                            (row["project"], row["wake_boot"], row["wake_until"], seat))
+            self.db.execute("INSERT OR REPLACE INTO leases VALUES('wake-run',?,?,?,?,1)",
+                            (seat, '["old",0,0,1]', row["wake_boot"], row["wake_until"]))
+        os.environ["LIST_IDS"] = " ".join(names + ["target"])
+        original = type(self.adapter).observe
+        tried = []
+
+        def observe(adapter, thread, timeout=4):
+            tried.append(thread)
+            if thread != "target":
+                raise ValueError("no answer")
+            return original(adapter, thread, timeout)
+        with patch.object(type(self.adapter), "observe", observe):
+            for _ in range(40):
+                self.expire_hold()
+                self.db.execute("UPDATE threads SET refreshed_at=1")
+                count = len(tried)
+                self.sample()
+                self.assertLess(len(tried) - count, reach.MAX_SHOWS)
+                if self.row("SELECT wake_error FROM threads WHERE seat=?", self.seat)[0] is None:
+                    break
+        self.assertIsNone(self.row("SELECT wake_error FROM threads WHERE seat=?", self.seat)[0])
 
     def test_09_failed_gate_clears_pending(self):
         self.start()
