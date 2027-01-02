@@ -29,6 +29,9 @@ A pending T3 question needs an operator answer. Sending a message can answer it.
 4. When a ruler is assigned to a PR or issue, ask it about details inside an approved scope. For advice, ask `@<alias>`.
    For a binding ruling, ask on the PR or issue and give the ruler the question ID.
    Ask the director about scope changes and decisions outside your lane with `aos inbox ask board:main "<subject>"`.
+   Tell several seats the same news with one command: `aos inbox send @owner-1 @owner-2 "<subject>"`. Put the end time in
+   the first message. Use a board control for a state that must stay visible. If the command was killed, see what it saved
+   with `aos inbox read @<alias>` before you send again.
 5. On a stand-down order, run `aos board drain lane:<lane> <code>` and report what remains.
    The director controls board-wide controls. Resume your lane only when whoever ordered the stand-down agrees.
 6. Check each owner's endpoint. AOS completes assignments when all their topics close after assignment creation.

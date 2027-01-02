@@ -2716,7 +2716,7 @@ class Reach(CoordinationCase):
 
         def slow_wake(adapter, *args):
             nonlocal elapsed
-            elapsed += 6
+            elapsed += 4  # Later than this, no time to verify remains and AOS sends nothing.
             runner.reap()
             child.kill.assert_not_called()
             return wake(adapter, *args)

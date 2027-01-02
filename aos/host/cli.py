@@ -26,7 +26,7 @@ lazy from aos.observe.store import Writer
 lazy from aos.sdk import Call, Request
 lazy from .duties import Duties
 lazy from .wait import listen
-lazy from . import config, projects, registry, sync, actions, reach
+lazy from . import config, projects, registry, sync, actions, reach, many
 
 
 def installed_commands():
@@ -213,6 +213,15 @@ class Host:
             # The report already stands. A later one can ask again.
             pass
 
+    def wake_many(self, batch, out, instance, structured):
+        """Wake as many seats as the time allows. A job of its own takes the others."""
+        sender = instance.thread_route if instance else None
+        extra = many.wakes(out, *reach.deliver(self.store, self.layers, sender, raw=True))
+        if waiting := many.later(out):
+            ids = [seat for seat, alias, _ in batch.posts if alias in waiting]
+            many.continued(out, waiting, (self.duties or Duties(self)).wake(ids))
+        return many.result(batch, out, extra, structured)
+
     def invoke(
         self,
         path,
@@ -375,7 +384,7 @@ class Host:
                 else None
             )
 
-            def apply(tx, staged=None, foreground=None):
+            def apply(tx, staged=None, foreground=None, group=None):
                 current = call
                 if aos.remote and aos.remote.context:
                     aos.remote.guard(tx.db, path, request)
@@ -417,6 +426,8 @@ class Host:
                     )
                 snapshot = snapshot_type(tx.db)
                 snapshot.expect(current.seat, current.generation)
+                if group:
+                    return group(tx, current)
                 plan = handler(current, snapshot)
                 if foreground:
                     action, deadline = foreground
@@ -432,7 +443,18 @@ class Host:
                     tx.event("seat.configured", tx.actor, **self.config_fact)
                 return outcome
 
-            if request and request.plan and request.plan.foreground:
+            def write_group(group):
+                nonlocal expected
+
+                def handle(tx):
+                    apply(tx, group=group)
+                    return getattr(tx, "token", None)
+                # The first write of an unbound agent binds its seat for the next ones.
+                expected = self.store.write(handle, call=call.correlation, actor=seat, operator=operator) or expected
+
+            if batch := getattr(request, "many", None):
+                result = many.send(self.store, batch, write_group)
+            elif request and request.plan and request.plan.foreground:
                 result, fresh = actions.run(
                     self, call, request.plan.foreground, apply, warnings
                 )
@@ -480,7 +502,9 @@ class Host:
         if path == "report" and not (dry_run or inspect or registry.in_hook):
             self.rearm(request.address)
         outcomes = []
-        if (self.store.wake_targets or self.store.told) and not dry_run:
+        if not dry_run and (batch := getattr(request, "many", None)):
+            result = self.wake_many(batch, result, instance, structured)
+        elif (self.store.wake_targets or self.store.told) and not dry_run:
             outcomes = reach.deliver(self.store, self.layers, instance.thread_route if instance else None)
             if isinstance(result, dict) and "label" in result:
                 result["wakes"] = outcomes

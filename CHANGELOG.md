@@ -3,6 +3,18 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.47 — 2027-01-02
+
+No repository change is required. The guide text about several seats is in the new skills.
+
+- **One command sends a message to several seats:** `aos inbox send @owner-417 @owner-421 "HOLD until 05:50"`. `ask` works the
+  same way. Each seat gets its own direct message. Retired seats are skipped and named. Wakes run one after another, and a
+  background job takes the seats for which the command has no time. Before, a lead started one process for each seat. 47 at
+  the same time made the database busy and lost wakes. (#575)
+- **A wake is sent only if the full time to verify it remains.** A late wake could end as `wake uncertain` for that reason alone.
+- The `STRANDED … wake uncertain` notice says that AOS starts no automatic wakes for now.
+- `aos events read --seat` accepts `@owner-417`. Before, a name gave an empty result without an error.
+
 ## v0.10.46 — 2027-01-02
 
 No repository change is required. The skills did not change.

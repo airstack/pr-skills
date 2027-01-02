@@ -145,6 +145,11 @@ class Threads:
             return Threads(self.project, self.transport, pin(deadline))
         return self
 
+    def extend(self, deadline):
+        """Move the limit of the fixed route. The route itself stays."""
+        if self.route is not None:
+            self.route.deadline = deadline
+
     def send(self, thread, message, timeout, *, alias):
         try:
             (self.route or self.transport).thread_send(thread, message, timeout)

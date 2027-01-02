@@ -45,6 +45,27 @@ def run(spec):
                 reach.deliver(store, layers, sender=())
 
 
+# For all seats that one command left for later.
+WAKES_SECONDS = 300
+
+
+def wake_seats(store, layers, seats):
+    """Try each seat once, one after another, each with its own time limit."""
+    end = time.monotonic() + WAKES_SECONDS
+    for seat in seats:
+        if time.monotonic() >= end:
+            return
+        store.wake_targets.add(seat)
+        store.wake_deadline = None
+        try:
+            reach.deliver(store, layers, sender=())
+        except Failure as exc:
+            # A busy database must not keep out the other seats.
+            if exc.code not in ("STATE_BUSY", "BUDGET"):
+                raise
+        store.wake_targets.clear()
+
+
 # Longer than all attempts to shrink the log, with time for slow disks.
 CHECKPOINT_LEASE = 30
 
@@ -83,6 +104,9 @@ def work(store, layers, project):
     key = layers["key"]
     duration = layers["lease"]
     reserved = layers.get("reserved")
+    if key == "wakes":
+        wake_seats(store, layers, layers["seats"])
+        return
     if key == "threads":
         reach.refresh(store, layers.providers[layers.providers.slots["harness"]],
                       layers["machine"]["listener_grace"], force=layers["force"], started_at=layers.get("duty_started"))
@@ -383,7 +407,12 @@ class Duties:
         self.launch(key, inspection)
         return True
 
-    def launch(self, key, inspection=None, *, force=False):
+    def wake(self, seats):
+        """Start one job that wakes these seats. Return whether it runs."""
+        self.launch("wakes", seats=seats)
+        return "wakes" in self.active
+
+    def launch(self, key, inspection=None, *, force=False, seats=()):
         host = self.host
         machine = host.layers["machine"]
         spec = dict(
@@ -420,6 +449,8 @@ class Duties:
             spec["trace"] = aos.trace.context()
         if key == "threads":
             spec["force"] = force
+        if key == "wakes":
+            spec["seats"] = list(seats)
         guard = None
         try:
             if key in ("sweep", "threads"):
@@ -455,6 +486,8 @@ class Duties:
             budget = reach.BATCH_SECONDS + 1
         elif key == "fallback":
             budget = fallback.BATCH_SECONDS + 1
+        elif key == "wakes":
+            budget = WAKES_SECONDS
         elif key is None:
             budget = max(budget, CHECKPOINT_LEASE)
         # An inspection or poll may commit a notice before waking its recipient.
@@ -479,7 +512,7 @@ if __name__ == "__main__":
     if context := spec.pop("trace", None):
         from aos.observe.log import worker
         key = spec["key"]
-        kind = {None: "checkpoint", "threads": "threads", "fallback": "fallback", "sweep": "sweep"}.get(
+        kind = {None: "checkpoint", "threads": "threads", "fallback": "fallback", "sweep": "sweep", "wakes": "wakes"}.get(
             key, "inspect" if spec["inspection"] else "poll"
         )
         worker(context, "duty." + kind, run, spec)

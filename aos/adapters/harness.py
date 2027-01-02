@@ -175,6 +175,9 @@ class Harness:
         unsettled = before["availability"] == "idle-unsettled"
         if not unsettled and before["availability"] != "dormant":
             return before, None
+        if remaining() < seconds:
+            # Nothing was sent, so a later wake can try again.
+            raise TimeoutError("wake budget")
         previous = before.get("latest_run")
         message = f"AOS: {alias} has {count} pending inbox items. Run `aos inbox`."
         allowed = before_send(unsettled=True, run=previous) if unsettled else before_send(run=previous)
@@ -182,6 +185,10 @@ class Harness:
             return before, None
         if not allowed:
             raise WakeNotReserved()
+        # The reservation can take time to commit. From here the send and its check have their full time.
+        deadline = max(deadline, time.monotonic() + seconds)
+        if extend := getattr(route, "extend", None):
+            extend(deadline)
         timeout = min(5, remaining())
         try:
             route.send(thread, message, timeout, alias=alias)

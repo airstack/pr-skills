@@ -46,7 +46,7 @@ aos events summary --by command --since 24h
 ```
 
 - `events log` shows the newest rows first. With `--call` it joins one command with its steps and events.
-- `events read` pages through history. Filter with `--seat`, `--topic`, `--type`, `--since` and `--until`.
+- `events read` pages through history. Filter with `--seat` (`@owner-417` or the seat ID), `--topic`, `--type`, `--since` and `--until`.
 - `events summary` groups commands by `command`, `seat`, `role`, `lane`, `pr`, `issue`, `hour` or `day`.
   One command can count in several groups. It also counts `--help` calls per command. The duration of a wait includes the time it waited.
 - Times are Unix seconds or a duration such as `30m`, `6h` or `2d`.

@@ -149,6 +149,21 @@ class Calls(unittest.TestCase):
         with patch.object(queue, "items", return_value=[second]*200), self.assertRaises(Failure):
             queue.begin(item | dict(body="full"), {})
 
+    def test_partial_list_is_not_reported_as_refused(self):
+        save(self.root/"link.json", dict(hub="hub", name="north"))
+        for answer, text in ((dict(partial=True), "partly sent"), ({}, "refused")):
+            queue = Queue(self.root)
+            item = self.call | dict(queueable=True, id=uid(), body=text)
+            queue.remember(item, dict(context=dict(uuid="one", seat="s1", epoch=1, seq=2)))
+            item, _ = queue.begin(item, {})
+            ident = key(self.machine, item["id"])
+            self.reserve(item)
+            self.ledger.claim(ident)
+            self.ledger.finish(ident, self.result | dict(exit=75, **answer))
+            queue.finish(item, self.ledger.status(ident), report=True)
+            line, = queue.notices(item)
+            self.assertIn(f" · {text} · ", line)
+
     def test_restart_during_write_and_wait(self):
         import subprocess
         import sys

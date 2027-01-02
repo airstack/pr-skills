@@ -74,6 +74,14 @@ class Snapshot:
         ).fetchone()
         return row[0] if row and row[0] else "unbound"
 
+    def recipients(self, aliases):
+        """{alias: (seat, whether it is retired)} for the aliases that exist."""
+        rows = dict()
+        for alias in aliases:
+            if row := self.__db.execute("SELECT id,retired IS NOT NULL FROM seats WHERE alias=?", (alias,)).fetchone():
+                rows[alias] = tuple(row)
+        return rows
+
     def role_for_alias(self, alias):
         row = self.__db.execute("SELECT role FROM seats WHERE alias=?", (alias,)).fetchone()
         return row[0] if row else None

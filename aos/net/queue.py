@@ -210,7 +210,7 @@ class Queue:
                 if state == "lost":
                     state = "UNCERTAIN"
                 elif state == "done" and result["exit"] and "queue" in item:
-                    state = "refused"
+                    state = "partly sent" if result.get("partial") else "refused"
                 history[label] = result | dict(agent=agent(item), state=state, notify=bool(result.get("exit", 1)),
                                                saved=time.time())
                 save(path, retain(history, 20 << 20))

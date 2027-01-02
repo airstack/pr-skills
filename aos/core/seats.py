@@ -216,7 +216,10 @@ STALL = {
     "gone": "harness process ended, no waiter · check progress",
 }
 UNKNOWN = "claimed work · state unknown · check T3"
-UNCERTAIN = "wake uncertain · check the thread before resending"
+UNCERTAIN = ("wake uncertain · no automatic wakes until AOS settles it or the seat acts · "
+             "check the thread before resending")
+# The text before v0.10.47. Its open notices must survive an upgrade.
+OLD_UNCERTAIN = "wake uncertain · check the thread before resending"
 
 
 def alert_prefix(alias, stranded):
@@ -253,10 +256,11 @@ def clear_alerts(tx, seat, *, end_unknown=False, force=False):
         """UPDATE obligations AS o SET closed='acted' FROM mail AS m
            WHERE o.closed IS NULL AND o.expires>? AND o.needs_response=0
              AND m.subject=o.subject AND m.rev=o.rev AND m.kind='notice' AND m.author='system'
-             AND ((instr(m.title,?)=1 AND m.title IS NOT ?)
+             AND ((instr(m.title,?)=1 AND m.title IS NOT ? AND m.title IS NOT ?)
                   OR instr(m.title,?)=1 OR instr(m.title,?)=1 OR m.title=?)
            RETURNING event,subject,rev,seat""",
         (time.time(), urgent, urgent + UNCERTAIN if held else None,
+         urgent + OLD_UNCERTAIN if held else None,
          plain + STALL["deaf"], plain + STALL["stalled"], plain + UNKNOWN if end_unknown else None),
     ).fetchall()
     for event, subject, rev, recipient in closed:

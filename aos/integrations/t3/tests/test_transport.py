@@ -220,6 +220,35 @@ class Transport(unittest.TestCase):
         self.assertEqual(thread_state.count("other"), 0)
         self.assertIn("access too low", self.auto.health()[0])
 
+    def test_slow_reservation_does_not_shorten_the_fixed_route(self):
+        # The command line transport, and then the direct one.
+        for direct in (False, True):
+            with self.subTest(direct=direct):
+                if direct:
+                    self.enable()
+                harness = Harness(None, "t3", "harness", transport=self.auto)
+                clock, late, limits = time.monotonic, [0], []
+                route = type(self.auto.for_wake(time.monotonic()+10))
+                send, read = route.thread_send, route.read
+
+                def gate(**_):
+                    late[0] += 6  # Four of ten seconds are left.
+                    return True
+
+                def sending(self, thread, text, timeout):
+                    limits.append(min(self.deadline - time.monotonic(), timeout))
+                    return send(self, thread, text, timeout)
+
+                def reading(self, method, arg, deadline):
+                    limits.append(deadline - time.monotonic())
+                    return read(self, method, arg, deadline)
+                with patch("time.monotonic", lambda: clock() + late[0]), patch.object(route, "thread_send", sending), \
+                        patch.object(route, "read", reading):
+                    harness.wake(f"slow{direct}", "owner", 1, time.monotonic()+10, 5, gate)
+                sent, check = limits[1:3]
+                self.assertGreater(sent, 4.9)
+                self.assertGreater(check, 4)
+
     def test_06_outcomes(self):
         self.enable()
         s = self.server
