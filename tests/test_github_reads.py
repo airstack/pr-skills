@@ -199,16 +199,21 @@ class PollReads(unittest.TestCase):
             self.adapter.bounded(11).client(REPO)
         self.assertAlmostEqual(self.gh.call_args.args[3], 0.55)
 
-    def test_renew_or_verify_with_gh(self):
-        for result in (reply(401), ssl.SSLCertVerificationError()):
-            self.conn.getresponse.side_effect = [result]
-            reader = Github(None).bounded(time.monotonic() + 1).client
-            self.assertTrue(reader(REPO)["fallback"])
-            self.assertTrue(reader(REPO)["fallback"])
-            self.assertLess(self.gh.call_args.args[3], 1)
-            self.assertNotIn(self.token.decode(), repr(self.gh.call_args_list))
-        self.assertEqual(self.gh.call_count, 4)
-        self.assertEqual(self.conn.request.call_count, 2)
+    def test_renew_with_gh(self):
+        self.conn.getresponse.side_effect = [reply(401)]
+        read = self.adapter.bounded(time.monotonic() + 1).client
+        self.assertTrue(read(REPO)["fallback"])
+        self.assertTrue(read(REPO)["fallback"])
+        self.assertLess(self.gh.call_args.args[3], 1)
+        self.assertNotIn(self.token.decode(), repr(self.gh.call_args_list))
+        self.assertEqual(self.gh.call_count, 2)
+        self.conn.request.assert_called_once()
+
+    def test_refused_thread_uses_gh(self):
+        with patch("threading.Thread.start", side_effect=RuntimeError):
+            self.assertTrue(self.read(REPO)["fallback"])
+        self.assertTrue(self.read(REPO)["fallback"])
+        self.conn.connect.assert_not_called()
 
     def test_redirect_and_validators(self):
         date = "Thu, 01 Jan 2026 12:30:00 GMT"

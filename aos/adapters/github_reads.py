@@ -86,10 +86,13 @@ def connect(timeout):
                 ready.notify()
 
     with ready:
-        threading.Thread(target=open_socket, daemon=True).start()
         try:
+            threading.Thread(target=open_socket, daemon=True).start()
             ready.wait_for(lambda: finished, timeout)
             return connection
+        except RuntimeError:
+            # The system can refuse a new thread.
+            return None
         finally:
             abandoned = True
 
@@ -164,7 +167,6 @@ class Reads:
 
     def request(self, path, method, data, headers, deadline):
         from http.client import HTTPException
-        from ssl import SSLCertVerificationError
 
         fields = {"Accept": "*/*", "X-GitHub-Api-Version": "2022-11-28",
                   "User-Agent": "AOS", "Authorization": b"token " + self.token}
@@ -202,8 +204,6 @@ class Reads:
                     if url.scheme != "https" or url.netloc.lower() not in (HOST, HOST + ":443"):
                         raise APIError("invalid GitHub redirect")
                     target = url._replace(scheme="", netloc="", fragment="").geturl() or "/"
-            except SSLCertVerificationError:
-                return None
             except (OSError, HTTPException, ValueError) as exc:
                 if reused and retry and isinstance(exc, ConnectionError):
                     self.connection.close()
