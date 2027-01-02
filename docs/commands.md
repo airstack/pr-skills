@@ -93,8 +93,8 @@ See [Inbox and waits](inbox.md).
 inbox [list] [--seat @ALIAS]
 inbox read [ADDRESS | ID...] [--seat @ALIAS]
 inbox --wait [--timeout DURATION] [--batch-window DURATION] [--takeover]
-inbox send ADDRESS SUBJECT [--body-file FILE] [--local | --public]
-inbox ask ADDRESS SUBJECT [--body-file FILE] [--local | --public]
+inbox send ADDRESS... SUBJECT [--body-file FILE] [--local | --public] [--verbose]
+inbox ask ADDRESS... SUBJECT [--body-file FILE] [--local | --public] [--verbose]
 inbox reply ID SUBJECT [--body-file FILE] [--local | --public]
 inbox edit ID SUBJECT [--body-file FILE] [--local | --public]
 inbox follow ADDRESS --until merged|closed|green|approved|changed

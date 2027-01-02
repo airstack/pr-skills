@@ -175,6 +175,9 @@ class Harness:
         unsettled = before["availability"] == "idle-unsettled"
         if not unsettled and before["availability"] != "dormant":
             return before, None
+        if remaining() < seconds:
+            # Nothing was sent, so a later wake can try again.
+            raise TimeoutError("wake budget")
         previous = before.get("latest_run")
         message = f"AOS: {alias} has {count} pending inbox items. Run `aos inbox`."
         allowed = before_send(unsettled=True, run=previous) if unsettled else before_send(run=previous)

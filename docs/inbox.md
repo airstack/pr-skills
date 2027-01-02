@@ -19,6 +19,7 @@ With several repositories, write `pr:org/repo#12`. The project settings can chan
 ```sh
 aos inbox send pr:12 "Ready for review"
 aos inbox ask lane:api "Can we deploy today?" --body-file rollout.md
+aos inbox send @owner-417 @owner-421 "HOLD until 05:50: full test runs"
 aos inbox reply m77 "The migration finished."
 aos inbox edit m91 "Ready for a second review"
 ```
@@ -31,6 +32,32 @@ aos inbox edit m91 "Ready for a second review"
 - AOS escapes `@mentions`, so a post does not notify GitHub users.
 - The receipt says where the post went: `confirmed`, `queued` or `uncertain`.
   See [GitHub polling and delivery](github.md).
+
+### Several seats
+
+`send` and `ask` take several seats. The last word is the subject. Quote it.
+
+- Each seat gets its own direct message. A reply goes only to you. Each `ask` needs its own answer.
+- A list takes seats only and never posts to GitHub. An `@alias` in the text adds no recipient.
+- AOS checks all names first. If one is unknown, it sends nothing. It skips retired seats and names them.
+- The receipt counts good results and names every other seat. `--verbose` prints one line for each seat.
+
+```text
+9 saved · local DM · m901-m909
+listening 4 · busy 2 · woke 2
+wake later @owner-431 · AOS continues in the background
+skipped @owner-388, @owner-390 · retired
+```
+
+AOS wakes the seats one after another. If the time of the command ends, one background job wakes the others. If the command
+fails part way, the error names the seats that got nothing, and the last line is a command for only those seats.
+
+If the command was killed, find out what it saved before you repeat it:
+`aos events read --seat <your alias> --type inbox.sent --since <time>` lists your messages, and `aos inbox --seat <recipient>`
+shows an open one. If the history has a gap at that time, ask the seat.
+
+- Use this for short news to named seats. Use a [board control](../skills/pr-protocol/board.md) for a state that must stay visible.
+- Put the end time in the first message. Send a second message only if the time changes.
 
 ## Read and acknowledge
 
@@ -167,6 +194,7 @@ Recipients with the same result share one entry. `(auto-retired)` after a name m
 | `not woken · …` | AOS sent nothing. The text gives the reason. |
 | `not woken · state unknown · …` | AOS has no thread state from the last minute. |
 | `not woken · for information only` | The recipient only reads this topic. Use `aos inbox ask` if you need an answer. |
+| `wake later · …` | The time of the command ended. A background job wakes these seats. |
 | `wake uncertain · check the thread` | The wake may have arrived. Check the thread in T3 before you send again. |
 
 After an uncertain wake, AOS stops automatic wakes for that seat until it shows activity or AOS can prove that the

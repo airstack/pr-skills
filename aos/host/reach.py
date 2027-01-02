@@ -583,7 +583,8 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
     return text
 
 
-def deliver(store, layers, sender=None):
+def deliver(store, layers, sender=None, *, raw=False):
+    """Wake the targets one after another. Return one line per result, or with `raw` every text and the quiet names."""
     harness = layers.providers[layers.providers.slots["harness"]]
     if sender is None:
         sender = harness.thread_provider, harness.current_thread()
@@ -629,7 +630,8 @@ def deliver(store, layers, sender=None):
         if blocked(row, grace, store.machine_id):
             receipts.append(skipped(adapter, row, row["availability"], store.machine_id))
             continue
-        if time.monotonic() >= store.wake_deadline:
+        # A wake without its full time to verify could end as uncertain for that reason alone.
+        if store.wake_deadline - time.monotonic() < seconds:
             receipts.append(f"{row['alias']} · not woken · wake budget · {hint(adapter, row, store.machine_id)}")
             continue
         try:
@@ -644,6 +646,8 @@ def deliver(store, layers, sender=None):
     for seat, why in told.items():
         if seat not in visited:
             explain(seat, why)
+    if raw:
+        return receipts, quiet
     # Name recipients with the same result together.
     results, same = [], {}
     join = lambda names: ", ".join(sorted(names, key=lambda alias: int(alias.rpartition("-")[2])))

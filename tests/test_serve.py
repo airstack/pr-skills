@@ -322,6 +322,23 @@ link.loop()
         with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM mail WHERE title='One delivery'").fetchone(), (1,))
 
+    def test_list_of_seats_with_a_lost_answer_is_sent_once(self):
+        proxy = self.relay()
+        self.run_cli(self.spoke, "seat", "start", "director")
+        with closing(sqlite3.connect(self.hub/"projects/p7/state/state.sqlite")) as db:
+            db.execute("""INSERT INTO seats(id,alias,number,role) VALUES('s1','@owner-801',801,'owner'),
+                          ('s2','@owner-802',802,'owner')""")
+            db.commit()
+            proxy.lose.add("/v1/calls")
+            result = self.run_cli(self.spoke, "inbox", "send", "@owner-801", "@owner-802", "One each")
+            self.assertIn(b"Not confirmed", result.stdout)
+            self.stop(self.l)
+            self.start_link()
+            self.until(self.l, lambda: not any((self.link/"pending").glob("*.json")))
+            self.assertEqual(db.execute("""SELECT s.alias,count(*) FROM mail m JOIN obligations o ON o.subject=m.subject
+                JOIN seats s ON s.id=o.seat WHERE m.title LIKE 'One each%' GROUP BY 1""").fetchall(),
+                [("@owner-801", 1), ("@owner-802", 1)])
+
     def test_parallel_writes_and_resumed_seat(self):
         self.env["T3CODE_THREAD_ID"] = "demo"
         self.run_cli(self.spoke, "seat", "start", "director")

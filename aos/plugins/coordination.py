@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 import math
 import re
 import sys
@@ -26,6 +27,7 @@ class Arguments(Request):
     sources: tuple = ()
     reading: str = ""
     steering: dict | None = None
+    many: object = None
 
 
 def role_roots(role, configured, checkout):
@@ -147,6 +149,8 @@ def duration(value):
 
 def prepare(path, opts, request, snapshot, layers, seat):
     project = layers["project"]
+    if len(getattr(opts, "addresses", ())) > 1:
+        return prepare_many(path, opts, request, snapshot, layers, seat)
     board = getattr(opts, "board", None) or project["board"]
     lane = getattr(opts, "lane", None) or ""
     if path == "seat takeover":
@@ -319,7 +323,9 @@ def prepare(path, opts, request, snapshot, layers, seat):
             "USAGE",
             message=f"Subject {len(title)} characters, allowed {project['subject_limit']} on one line · attach via --body-file",
         )
-    if opts.body_file:
+    if getattr(opts, "body", None) is not None:
+        data, limit = opts.body, len(opts.body)
+    elif opts.body_file:
         limit = min(project["file_limit"], 1 << 20)
         try:
             if opts.body_file == "-":
@@ -365,6 +371,51 @@ def prepare(path, opts, request, snapshot, layers, seat):
         publication=pub,
     )
     return replace(request, plan=plan)
+
+
+def several_seats(opts):
+    """Refuse a wrong list before any write. One address keeps its old rules."""
+    if len(opts.addresses) == 1:
+        return
+    seat = re.compile(r"@[\w-]+-\d+").fullmatch
+    if wrong := [x for x in opts.addresses if not seat(x)]:
+        raise Failure("USAGE", message=f"A list takes seats only, not {', '.join(wrong)} · nothing sent",
+                      next='aos inbox send @owner-1 @owner-2 "<subject>"')
+    if seat(opts.title):
+        raise Failure("USAGE", message="No subject · the last word must be the subject · nothing sent",
+                      next='aos inbox send @owner-1 @owner-2 "<subject>"')
+    if opts.public or opts.board or opts.lane:
+        raise Failure("USAGE", message="A list of seats is local. Remove --public, --board and --lane · nothing sent")
+
+
+def prepare_many(path, opts, request, snapshot, layers, seat):
+    from aos.host import many
+
+    known = snapshot.recipients(dict.fromkeys(opts.addresses))
+    if unknown := [alias for alias in dict.fromkeys(opts.addresses) if alias not in known]:
+        raise Failure("USAGE", message=f"Unknown {', '.join(unknown)} · nothing sent", next="aos seat list")
+    known = {alias: row for alias, row in known.items() if row[0] != seat}
+    if not known:
+        raise many.nothing("you are the only recipient")
+    if len(known) > 256:
+        raise Failure("USAGE", message=f"{len(known)} seats, allowed 256 · nothing sent")
+    posts, body = [], None
+    for alias, (key, retired) in known.items():
+        if retired:
+            continue
+        one = SimpleNamespace(**vars(opts) | dict(address=alias, addresses=(alias,), body=body))
+        plan = prepare(path, one, request, snapshot, layers, seat).plan
+        # The same text reads the file or stdin only once.
+        body = plan.publication.body
+        # Only the listed seats get the text. A mention would get a copy of every message.
+        event, post = plan.events[-1]
+        posts.append((key, alias, replace(plan, events=(*plan.events[:-1], (event, replace(post, mentions=()))))))
+    retired = tuple(alias for alias, (_, gone) in known.items() if gone)
+    if not posts:
+        raise many.nothing(f"all {len(retired)} seats are retired")
+    options = tuple(x for name in ("body_file", "local", "verbose") if (value := getattr(opts, name))
+                    for x in (("--body-file", value) if name == "body_file" else ("--" + name,)))
+    return replace(request, many=many.Many(tuple(posts), retired, path.split()[1], opts.title, options, opts.verbose))
 
 
 def parse(path, words, *, roles=(), checkout=None, readings=None):
@@ -420,9 +471,12 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
     elif path == "ack":
         arg("ids", nargs="+")
     elif path in ("inbox send", "inbox ask", "inbox reply", "inbox edit"):
-        arg("address")
+        several = path in ("inbox send", "inbox ask")
+        arg("address", nargs="+" if several else None, help="Several seats get one message each" if several else None)
         arg("title")
         arg("--body-file")
+        if several:
+            arg("--verbose", action="store_true", help="With several seats: one line for each")
         group = parser.add_mutually_exclusive_group()
         group.add_argument("--local", action="store_true")
         group.add_argument("--public", action="store_true")
@@ -435,7 +489,13 @@ def parse(path, words, *, roles=(), checkout=None, readings=None):
     ):
         arg("--board")
         arg("--lane")
-    opts = parser.parse_args(words)
+    if path in ("inbox send", "inbox ask"):
+        # Options can stand between the addresses and the subject.
+        opts = parser.parse_intermixed_args(words)
+        opts.addresses, opts.address = tuple(opts.address), opts.address[0]
+        several_seats(opts)
+    else:
+        opts = parser.parse_args(words)
     if path == "board assign":
         role_roots(opts.role, roles, checkout)
     if path == "seat start":
