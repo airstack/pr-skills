@@ -44,7 +44,7 @@ class Records(unittest.TestCase):
 
     def test_only_the_link_proves_that_a_process_ended(self):
         self.assertFalse(self.gone())  # No server at all.
-        self.write(name="devops3", generation=1, boot=BOOT, contact=machines.contact())
+        self.write(name="server3", generation=1, boot=BOOT, contact=machines.contact())
         self.assertFalse(self.gone())
         self.write(contact=silent(9999))
         self.assertFalse(self.gone())
@@ -55,7 +55,7 @@ class Records(unittest.TestCase):
         self.assertFalse(seats.gone(Instance("e" * 32, PROCESS).key, self.here))
 
     def test_new_boot_needs_a_newer_generation(self):
-        self.write(name="devops3", generation=2, boot=BOOT)
+        self.write(name="server3", generation=2, boot=BOOT)
         self.assertIsNone(self.write(boot=LATER))
         self.assertIsNone(self.write(generation=1, boot=LATER, gone=[PROCESS]))
         self.assertFalse(self.gone())
@@ -64,7 +64,7 @@ class Records(unittest.TestCase):
         self.assertFalse(self.gone(PROCESS.replace(BOOT, LATER)))
 
     def test_missing_or_unreadable_record_is_unknown(self):
-        self.write(name="devops3", generation=1, boot=LATER, gone=[PROCESS])
+        self.write(name="server3", generation=1, boot=LATER, gone=[PROCESS])
         self.assertTrue(self.gone())
         path = self.folder / "machines" / f"{SPOKE}.json"
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
@@ -77,7 +77,7 @@ class Records(unittest.TestCase):
         self.assertFalse(self.gone())
 
     def test_invalid_boot_or_process_proves_nothing(self):
-        self.write(name="devops3", generation=1, boot=BOOT, contact=machines.contact())
+        self.write(name="server3", generation=1, boot=BOOT, contact=machines.contact())
         path = self.folder / "machines" / f"{SPOKE}.json"
         good = json.loads(path.read_text())
         for bad in (dict(boot=7), dict(boot=""), dict(boot="a/b"), dict(boot=" "), dict(boot=BOOT + " "), dict(boot=BOOT.upper()),
@@ -94,22 +94,22 @@ class Records(unittest.TestCase):
                 self.assertEqual(json.loads(path.read_text()), good)
 
     def test_new_boot_is_a_return(self):
-        first = self.write(name="devops3", generation=1, boot=BOOT, contact=silent(5))
+        first = self.write(name="server3", generation=1, boot=BOOT, contact=silent(5))
         again = self.write(generation=2, boot=LATER, contact=machines.contact())
         self.assertGreater(again["returned"], first["returned"])
 
     def test_writes_keep_other_fields_and_mark_a_return(self):
-        first = self.write(name="devops3", projects=["p7"], contact=silent(100), later="kept")
+        first = self.write(name="server3", projects=["p7"], contact=silent(100), later="kept")
         self.assertEqual(self.write(contact=silent(80))["returned"], first["returned"])
         back = self.write(contact=machines.contact())
         self.assertGreater(back["returned"], first["returned"])
-        self.assertEqual((back["name"], back["projects"], back["later"]), ("devops3", ["p7"], "kept"))
+        self.assertEqual((back["name"], back["projects"], back["later"]), ("server3", ["p7"], "kept"))
 
     def test_outage_time_and_reason(self):
         def found():
             return machines.outages(claims.Here("hub", self.folder.parents[1], "p7"))
 
-        self.write(name="devops3", projects=["p7"], contact=silent(20))
+        self.write(name="server3", projects=["p7"], contact=silent(20))
         self.assertEqual(found(), [])
         self.write(contact=silent(31))
         self.assertTrue(str(found()[0]).startswith("aos serve is down since "))
@@ -117,7 +117,7 @@ class Records(unittest.TestCase):
         self.assertRegex(str(found()[0]), r"^unreachable since .*\d\d:\d\d UTC$")
         # The monotonic clock of an earlier boot says nothing.
         self.write(contact=machines.contact() | {"boot": "5b0e5b0e-0000-4000-8000-000000000003"})
-        self.assertEqual([item.name for item in found()], ["devops3"])
+        self.assertEqual([item.name for item in found()], ["server3"])
         self.assertEqual(str(machines.Outage("m", "n", 0)), "unreachable since 1970-01-01 00:00 UTC")
 
 
@@ -130,14 +130,14 @@ class RemoteSeats(CoordinationCase):
         self.folder = machines.directory(self.home)
         now = time.time()
         self.db.execute("UPDATE maintenance SET swept=?,backed=?", (now, now))
-        self.people["c"] = Instance(SPOKE, PROCESS, "c", "far", thread_provider="t3@devops3", remote=True)
+        self.people["c"] = Instance(SPOKE, PROCESS, "c", "far", thread_provider="t3@server3", remote=True)
         self.people["b"] = replace(self.people["b"], process="old/ns/1/1")
         machines.write_server(self.folder)
         self.contact(0)
         self.run_as("a", "seat", "start", "director")
 
     def contact(self, seconds, **fields):
-        machines.write(self.folder, SPOKE, name="devops3", generation=1, boot=BOOT,
+        machines.write(self.folder, SPOKE, name="server3", generation=1, boot=BOOT,
                        **dict(projects=["p7"], contact=silent(seconds)) | fields)
         self.fresh()
 
@@ -449,7 +449,7 @@ class RemoteSeats(CoordinationCase):
         for thread in ("shared", ""):
             with self.subTest(thread=thread):
                 parent = replace(self.people["c"], native="n" + thread, thread=thread,
-                                 thread_provider="t3@devops3" if thread else "")
+                                 thread_provider="t3@server3" if thread else "")
                 child = replace(parent, process=BOOT + "/pid:[1]/78/1000", child=True)
                 self.people.update(p=child, q=replace(parent, process=BOOT + "/pid:[1]/79/1000"))
                 seat = self.start("p", "reviewer")
@@ -473,11 +473,11 @@ class RemoteSeats(CoordinationCase):
         self.assertIn(" · unreachable since ", listed)
         self.assertNotIn("dormant", listed)
         report = self.run_as("a", "report", "board:main")
-        self.assertRegex(report, r"devops3 · unreachable since .* UTC · 1 seat, 1 assignment\n")
+        self.assertRegex(report, r"server3 · unreachable since .* UTC · 1 seat, 1 assignment\n")
         self.assertNotIn("no waiter", next(x for x in report.splitlines() if x.startswith(alias + " · owner")))
         self.assertIn(f"{alias} · not woken · unreachable since ", self.run_as("a", "inbox", "ask", alias, "there?"))
         page = self.run_as("a", "inbox", "--wait", "--timeout", "0.05")
-        self.assertRegex(page, r"devops3 · unreachable since .* · 1 seat, 1 assignment")
+        self.assertRegex(page, r"server3 · unreachable since .* · 1 seat, 1 assignment")
         # The page can also have a notice about the T3 copy of the question, which names the seat.
         self.assertFalse([line for line in page.splitlines() if line.startswith(alias + " · ")])
         found = []
@@ -488,14 +488,14 @@ class RemoteSeats(CoordinationCase):
                 break
             except doctor.ConcurrentWrite:
                 time.sleep(0.05)
-        self.assertEqual([step for text, step in found if text.startswith("devops3 · unreachable")], ["aos serve status"])
+        self.assertEqual([step for text, step in found if text.startswith("server3 · unreachable")], ["aos serve status"])
         self.assertFalse([text for text, _ in found if text.startswith(alias)])
         moved = self.run_as("a", "board", "assign", "issue:1", "--role", "owner", "--from", alias)
-        self.assertRegex(moved, rf"pending · devops3 · unreachable since .* · {alias} may still work and has not been told")
+        self.assertRegex(moved, rf"pending · server3 · unreachable since .* · {alias} may still work and has not been told")
 
     def test_one_notice_for_an_outage(self):
         self.start("c", topic="issue:1")
-        titles = lambda: [r[0] for r in self.db.execute("SELECT title FROM mail WHERE instr(title,'devops3')=1")]
+        titles = lambda: [r[0] for r in self.db.execute("SELECT title FROM mail WHERE instr(title,'server3')=1")]
 
         def turn(seconds):
             self.contact(seconds)
@@ -509,9 +509,9 @@ class RemoteSeats(CoordinationCase):
         self.db.execute("UPDATE leases SET boot='earlier' WHERE kind='outage'")
         turn(400)
         self.assertEqual(len(titles()), 1)
-        self.assertIn("devops3 · unreachable", self.inbox())
+        self.assertIn("server3 · unreachable", self.inbox())
         turn(0)
-        self.assertNotIn("devops3 · unreachable", self.inbox())
+        self.assertNotIn("server3 · unreachable", self.inbox())
         self.assertEqual(self.row("SELECT count(*) FROM leases WHERE kind='outage'")[0], 0)
         (self.folder / "server.json").unlink()
         turn(301)
@@ -536,12 +536,12 @@ class RemoteSeats(CoordinationCase):
                 self.fresh()
                 waits.duties(self.store, 120)
                 self.assertEqual(opened(), 0)
-                self.assertNotIn("devops3 · unreachable", self.inbox())
+                self.assertNotIn("server3 · unreachable", self.inbox())
 
     def test_provider_name_and_hints(self):
-        self.assertTrue(claims.t3("t3") and claims.t3("t3@devops3"))
+        self.assertTrue(claims.t3("t3") and claims.t3("t3@server3"))
         self.assertFalse(claims.t3(None) or claims.t3("t3x") or claims.t3("other@t3"))
-        for name, expected in (("t3", 1), ("t3@devops3", 1), ("t3x", 0), (None, None)):
+        for name, expected in (("t3", 1), ("t3@server3", 1), ("t3x", 0), (None, None)):
             self.assertEqual(self.db.execute(
                 f"SELECT {claims.t3_sql('p')} FROM (SELECT ? AS p)", (name,)).fetchone()[0], expected)
         far = self.start("c")
@@ -574,13 +574,13 @@ class RemoteSeats(CoordinationCase):
                          instance=None, availability=None, active_run=None, settled_at=None, archived=None, wake_error=None, delay=None,
                          pending=0, restriction=None) for i in range(5)]
 
-        batch = [row for pair in zip(rows("t3@devops3"), rows("t3")) for row in pair]
+        batch = [row for pair in zip(rows("t3@server3"), rows("t3")) for row in pair]
         harness = unittest.mock.Mock(**{"for_provider.side_effect": Adapter})
         with patch.object(reach, "candidates", side_effect=lambda *a, **k: self.found(batch, a[3], harness)), \
                 patch.object(reach, "apply_sample"), \
                 patch.object(Adapter, "maintain", create=True):
             reach.refresh(self.store, harness, 120)
-        self.assertEqual([name for name, _ in read], ["t3"] * reach.MAX_SHOWS + ["t3@devops3"] * reach.MAX_SHOWS)
+        self.assertEqual([name for name, _ in read], ["t3"] * reach.MAX_SHOWS + ["t3@server3"] * reach.MAX_SHOWS)
 
     def test_full_hub_batch_does_not_starve_remote_seats(self):
         def row(name, i):
@@ -588,7 +588,7 @@ class RemoteSeats(CoordinationCase):
 
         def rows(*args, **kwargs):
             yield from (row("t3", i) for i in range(200))
-            yield row("t3@devops3", 0)
+            yield row("t3@server3", 0)
 
         for serving, count in ((True, 1), (False, 0)):
             with patch.object(reach, "candidates", side_effect=rows), patch.object(reach, "sample_batch") as sample, \

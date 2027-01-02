@@ -62,7 +62,7 @@ class HubToSpoke(CoordinationCase):
         now = time.time()
         self.db.execute("UPDATE maintenance SET swept=?,backed=?", (now, now))
         self.people["a"] = Instance(self.layers["machine_id"], claims.identity(), "a", "near", thread_provider="t3")
-        self.people["c"] = Instance(SPOKE, PROCESS, "c", "far", thread_provider="t3@devops3", remote=True)
+        self.people["c"] = Instance(SPOKE, PROCESS, "c", "far", thread_provider="t3@server3", remote=True)
         machines.write_server(self.folder)
         self.contact(0)
         self.run_as("a", "seat", "start", "director")
@@ -71,12 +71,12 @@ class HubToSpoke(CoordinationCase):
         self.t3 = T3(self)
 
     def contact(self, seconds, **fields):
-        machines.write(self.folder, SPOKE, **dict(name="devops3", generation=1, boot=BOOT, projects=["p7"],
+        machines.write(self.folder, SPOKE, **dict(name="server3", generation=1, boot=BOOT, projects=["p7"],
                                                   environment="env-spoke", contact=silent(seconds)) | fields)
         self.store.machine_id = str(self.store.machine_id)
 
     def turn(self):
-        fallback.run(self.store, "devops1", carrier, self.store.root, "auto")
+        fallback.run(self.store, "server1", carrier, self.store.root, "auto")
 
     def markers(self):
         return dict(self.db.execute("SELECT key,holder FROM leases WHERE kind='t3-copy'").fetchall())
@@ -96,7 +96,7 @@ class HubToSpoke(CoordinationCase):
         self.assertEqual((environment, thread), ("env-spoke", "far"))
         self.assertEqual(self.t3.reads, [("env-spoke", "far")])
         self.assertEqual(text, (
-            f"AOS message {label} from {self.alias('a')}, not from the user. AOS on devops1 cannot reach devops3, "
+            f"AOS message {label} from {self.alias('a')}, not from the user. AOS on server1 cannot reach server3, "
             f"so T3 carries this copy.\nYour inbox shows {label} after the connection returns. Do the work once. "
             f"Reply with: aos inbox reply {label}\n\nStop the run"))
         self.assertEqual(list(self.markers().values()), ["sent"])
@@ -268,8 +268,8 @@ class HubToSpoke(CoordinationCase):
             turn.turn()
             self.assertIn("fallback", started)
         with patch.object(fallback, "run") as run:
-            duties.work(self.store, dict(key="fallback", alias="devops1", runtime={}, lease=1), "p7")
-        self.assertEqual(run.call_args.args[1], "devops1")
+            duties.work(self.store, dict(key="fallback", alias="server1", runtime={}, lease=1), "p7")
+        self.assertEqual(run.call_args.args[1], "server1")
 
     def test_text_limit(self):
         text = carrier.text("head", "title", "x" * 5000)
@@ -281,13 +281,13 @@ class HubToSpoke(CoordinationCase):
         # The director is a lead. The owner on the hub is neither a lead nor a parent of a remote seat.
         self.assertEqual(machines.read_threads(self.folder, "p7"),
                          {self.alias("a"): ["near", self.token("a").execution]})
-        void = dict(project="p7", label="devops3-q7", to=self.alias("a"), at=time.time())
-        self.contact(0, voids=[void, void | dict(project="other", label="devops3-q8")])
+        void = dict(project="p7", label="server3-q7", to=self.alias("a"), at=time.time())
+        self.contact(0, voids=[void, void | dict(project="other", label="server3-q8")])
         for _ in range(2):
             waits.duties(self.store, 120)
         page = self.run_as("a", "inbox")
-        self.assertEqual(page.count("devops3-q7 is void"), 1)
-        self.assertNotIn("devops3-q8", page)
+        self.assertEqual(page.count("server3-q7 is void"), 1)
+        self.assertNotIn("server3-q8", page)
         # An unreadable record keeps the markers. Only a report that ended frees its marker.
         path = self.folder/"machines"/f"{SPOKE}.json"
         saved = path.read_text()
@@ -316,7 +316,7 @@ class SpokeToHub(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.root = self.home/"link"/"0.10"
         self.root.mkdir(parents=True)
-        save(self.root/"link.json", dict(id=SPOKE, name="devops3", hub="devops1", projects=["p7"],
+        save(self.root/"link.json", dict(id=SPOKE, name="server3", hub="server1", projects=["p7"],
                                          url="http://127.0.0.1:1"))
         save(self.root/"token", SPOKE + "." + "0"*64)
         save(self.root/"hub.json", dict(environment="env-hub", threads=dict(p7={"@director-1": ["near", 4]}),
@@ -352,7 +352,7 @@ class SpokeToHub(unittest.TestCase):
         (environment, thread, text), = self.t3.sent
         self.assertEqual((environment, thread), ("env-hub", "near"))
         self.assertEqual(text, (
-            "AOS message devops3-q1 from @owner-12, not from the user. This copy is provisional: AOS on devops1 has not "
+            "AOS message server3-q1 from @owner-12, not from the user. This copy is provisional: AOS on server1 has not "
             "accepted it yet.\nIf accepted, it appears in your inbox. Do the work once. "
             "Reply with: aos inbox send @owner-12\n\nDone\n\nDetails"))
         self.assertEqual(self.item()["copy"], dict(state="sent", to="@director-1", thread="near", execution=4, reason=""))
@@ -479,7 +479,7 @@ class SpokeToHub(unittest.TestCase):
         self.assertFalse(read(self.root/"voids.json"))
 
     def test_heartbeat_reports_voids_and_saves_the_threads(self):
-        void = dict(project="p7", label="devops3-q9", to="@director-1")
+        void = dict(project="p7", label="server3-q9", to="@director-1")
         save(self.root/"voids.json", [void])
         with self.assertRaises(Failure), patch.object(manage, "directory", return_value=self.root):
             manage.command(["link", "disable"], False)
@@ -498,7 +498,7 @@ class SpokeToHub(unittest.TestCase):
         status = manage.status("link", self.root)
         self.assertEqual(status["voids"], [])
         save(self.root/"voids.json", [void])
-        self.assertEqual(manage.status("link", self.root)["voids"], ["devops3-q9"])
+        self.assertEqual(manage.status("link", self.root)["voids"], ["server3-q9"])
 
     def test_no_copy_to_a_route_that_changed_or_is_old(self):
         self.put()
@@ -546,7 +546,7 @@ class Versions(CoordinationCase):
         return child
 
     def add(self, *words, dry=False):
-        return manage.command(["serve", "add", "devops3", *words], dry)[0]
+        return manage.command(["serve", "add", "server3", *words], dry)[0]
 
     def test_add_names_an_older_live_process(self):
         old = self.old_process("0.10.35", self.host.store.path)
@@ -593,7 +593,7 @@ class Versions(CoordinationCase):
         installation.check_series("0.10", "0.10.35")
         machine = self.add()["id"]
         installation.check_series("0.10", "0.10.37")
-        with self.assertRaisesRegex(ValueError, "devops3.*aos serve remove devops3"):
+        with self.assertRaisesRegex(ValueError, "server3.*aos serve remove server3"):
             installation.check_series("0.10", "0.10.35")
         path = self.cwd/".aos/config/project.jsonc"
         for pin in ("0.10", "0.10.37"):
@@ -608,7 +608,7 @@ class Versions(CoordinationCase):
         with self.assertRaises(ValueError):
             installation.check_series("0.10", "0.10.35")
         record.write_text(saved)
-        manage.command(["serve", "remove", "devops3"], False)
+        manage.command(["serve", "remove", "server3"], False)
         installation.check_series("0.10", "0.10.35")
 
     def test_update_to_an_older_release_with_an_enabled_service(self):
@@ -637,13 +637,13 @@ class Versions(CoordinationCase):
         self.run_as("a", "seat", "start", "director")
         alias = self.alias("c")
         with self.assertRaises(Failure) as caught:
-            manage.command(["serve", "remove", "devops3"], False)
+            manage.command(["serve", "remove", "server3"], False)
         self.assertIn(f"active seats: {alias} (p7)", caught.exception.details["message"])
         self.assertEqual(machines.read(self.root, machine)["projects"], ["p7"])
         self.assertEqual(read(self.root/"removing.json"), {})
         self.assertTrue((self.root/machine).exists())
         self.run_as("a", "seat", "retire", alias)
-        manage.command(["serve", "remove", "devops3"], False)
+        manage.command(["serve", "remove", "server3"], False)
         self.assertEqual(machines.read(self.root, machine)["projects"], [])
         self.assertFalse((self.root/machine).exists())
 
@@ -652,7 +652,7 @@ class Versions(CoordinationCase):
         check = manage.active
 
         def between(*args):
-            for words in (["add", "devops3"], ["remove", "devops3"], ["remove", machine]):
+            for words in (["add", "server3"], ["remove", "server3"], ["remove", machine]):
                 with self.assertRaisesRegex(Failure, "CONFLICT"):
                     manage.command(["serve", *words], False)
             # The first command still closes the machine for calls.
@@ -663,7 +663,7 @@ class Versions(CoordinationCase):
             return check(*args)
 
         with patch.object(manage, "active", between):
-            manage.command(["serve", "remove", "devops3"], False)
+            manage.command(["serve", "remove", "server3"], False)
         self.assertEqual(machines.read(self.root, machine)["projects"], ["later"])
         self.assertTrue((self.root/machine).exists())
         # A command that ended leaves no lock behind.
@@ -688,7 +688,7 @@ class Versions(CoordinationCase):
                 ledger.finish(ident, dict(exit=0, out="", err=""))
 
         with patch.object(manage.time, "sleep", step):
-            manage.command(["serve", "remove", "devops3"], False)
+            manage.command(["serve", "remove", "server3"], False)
         self.assertEqual(len(seen), 2)
         self.assertIn("removing this machine", seen[0])
         # A write that does not end leaves everything as it was.
@@ -696,7 +696,7 @@ class Versions(CoordinationCase):
         item = item | dict(id=uid())
         ledger.reserve(machine, item, "write", limits)
         with patch.object(manage, "DRAIN_SECONDS", 0), self.assertRaisesRegex(Failure, "STATE_BUSY"):
-            manage.command(["serve", "remove", "devops3"], False)
+            manage.command(["serve", "remove", "server3"], False)
         self.assertEqual(machines.read(self.root, machine)["projects"], ["p7"])
         self.assertIsNone(hub.refusal(dict(id=machine), "p7"))
         # The mark of a command that died does not count.
@@ -726,10 +726,10 @@ class Versions(CoordinationCase):
     def test_server_keeps_only_valid_voids(self):
         from aos.net.hub import voids
 
-        good = dict(project="p7", label="devops3-q7", to="@director-1")
-        machine = dict(name="devops3", projects=["p7"], voids=[good | dict(label="devops3-q1", at=1)])
+        good = dict(project="p7", label="server3-q7", to="@director-1")
+        machine = dict(name="server3", projects=["p7"], voids=[good | dict(label="server3-q1", at=1)])
         found = voids(machine, [good, good | dict(project="x"), good | dict(label="other-q7"), good | dict(to="all")])
-        self.assertEqual([v["label"] for v in found], ["devops3-q7"])
+        self.assertEqual([v["label"] for v in found], ["server3-q7"])
         machine["voids"] = found
         self.assertEqual(voids(machine, [good]), found)
 

@@ -72,10 +72,10 @@ class Transport(unittest.TestCase):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, AIRSTACK_AOS_HOME=str(self.home), T3CODE_THREAD_ID=""))
         self.folder = machines.directory(self.home)
-        machines.write(self.folder, SPOKE, name="devops3", projects=["p7"], contact=machines.contact())
+        machines.write(self.folder, SPOKE, name="server3", projects=["p7"], contact=machines.contact())
         self.server = Server(self, self.folder)
-        self.remote = RemoteTransport(self.home, "devops3", "p7")
-        self.harness = Harness(None, "local", "harness", settings=dict(project=dict(id="p7"))).for_provider("t3@devops3")
+        self.remote = RemoteTransport(self.home, "server3", "p7")
+        self.harness = Harness(None, "local", "harness", settings=dict(project=dict(id="p7"))).for_provider("t3@server3")
 
     def error(self, kind, text, call, *args):
         with self.assertRaises(kind) as caught:
@@ -130,16 +130,16 @@ class Transport(unittest.TestCase):
         self.assertEqual(len(self.server.jobs), 8)
 
     def test_no_server_and_no_machine(self):
-        other = RemoteTransport(self.home, "devops4", "p7")
+        other = RemoteTransport(self.home, "server4", "p7")
         self.assertFalse(other.available(wake=True))
         self.error(T3Error, "machine unreachable", other.thread_send, "far", "text", 1)
         local = Harness(None, "local", "harness", settings=dict(project=dict(id="p7")))
-        self.assertIsNone(local.for_provider("t3@devops4"))
-        self.assertIsNone(local.for_provider("other@devops3"))
+        self.assertIsNone(local.for_provider("t3@server4"))
+        self.assertIsNone(local.for_provider("other@server3"))
         # A project that was removed from the machine has no transport there.
         machines.write(self.folder, SPOKE, projects=["another"])
         self.assertIsNone(Harness(None, "local", "harness", settings=dict(project=dict(id="p7")))
-                          .for_provider("t3@devops3"))
+                          .for_provider("t3@server3"))
         self.error(T3Error, "machine unreachable", self.remote.thread_send, "far", "text", 1)
         self.assertEqual(self.server.jobs, [])
         machines.write(self.folder, SPOKE, projects=["p7"])
@@ -164,7 +164,7 @@ class RemoteWake(CoordinationCase):
         # The hub's own T3 must not take part.
         self.enterContext(patch.dict(os.environ, T3CODE_THREAD_ID="", PATH=""))
         machines.write_server(folder)
-        machines.write(folder, SPOKE, name="devops3", projects=["p7"], contact=machines.contact())
+        machines.write(folder, SPOKE, name="server3", projects=["p7"], contact=machines.contact())
         server = Server(self, folder)
         sent = lambda: any(job["op"] == "thread_send" for job in server.jobs)
 
@@ -174,7 +174,7 @@ class RemoteWake(CoordinationCase):
 
         server.answer = answer
         self.people["b"] = replace(self.people["b"], machine=SPOKE, process="5b0e5b0e-0000-4000-8000-000000000001/pid:[1]/7/7", thread="far",
-                                   thread_provider="t3@devops3", remote=True)
+                                   thread_provider="t3@server3", remote=True)
         self.db.execute("UPDATE maintenance SET swept=?,backed=?", (time.time(), time.time()))
         self.run_as("a", "seat", "start", "director")
         self.run_as("b", "seat", "start", "owner")

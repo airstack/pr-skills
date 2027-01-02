@@ -7,7 +7,7 @@ Status: built for v0.10.37. The [guide](../multi-machine.md) explains its use. S
 Agents on a second machine (a **spoke**) work in the same fleet as agents on the main machine (the **hub**).
 They use the same `aos` commands. The hub has the only database.
 
-In the examples the hub is `devops1` and the spoke is `devops3`.
+In the examples the hub is `server1` and the spoke is `server3`.
 
 ### Rules
 
@@ -32,11 +32,11 @@ In the examples the hub is `devops1` and the spoke is `devops3`.
 
 ```mermaid
 flowchart LR
-    subgraph spoke [Spoke: devops3]
+    subgraph spoke [Spoke: server3]
         A[aos command] -->|Unix socket| L[aos link]
         L --> T3S[Local T3]
     end
-    subgraph hub [Hub: devops1]
+    subgraph hub [Hub: server1]
         S[aos serve] -->|one process per command| W[Worker]
         W --> DB[(state.sqlite)]
         C[Local aos command] --> DB
@@ -263,13 +263,13 @@ Both sides use the same limit: 30 s without an answer means down. The link then 
 A command waits at most 5 s for a link that is down. During an update of the server, it waits up to 30 s.
 
 ```text
-Not delivered. Saved as devops3-q7. It is sent when devops1 answers again.
-devops1 unreachable since 10:42 UTC. Local work, commits and git push still work.
+Not delivered. Saved as server3-q7. It is sent when server1 answers again.
+server1 unreachable since 10:42 UTC. Local work, commits and git push still work.
 Do not claim, approve or merge until it returns.
 ```
 
 If the message was sent and only the answer is missing, the first line is
-`Not confirmed. Saved as devops3-q7. It arrives at most once.` AOS never says "not delivered" while delivery is possible.
+`Not confirmed. Saved as server3-q7. It arrives at most once.` AOS never says "not delivered" while delivery is possible.
 
 A queued command prints this on standard output and exits with 0, because the agent has nothing to repeat. With `--json`, the
 code is `QUEUED`. The same words again from the same seat return the same item.
@@ -299,7 +299,7 @@ sending and `UNCERTAIN` after it.
 
 ### Hub side
 
-- The board report shows the machine once: `devops3 · unreachable since 10:42 UTC · 6 seats, 4 assignments`.
+- The board report shows the machine once: `server3 · unreachable since 10:42 UTC · 6 seats, 4 assignments`.
 - After 5 minutes the supervisor seat gets one notice for the machine. A hub wait creates it, under a lease in the
   project database, because the server opens none. The same notice reports a stopped server. It ends when the link returns.
 - Work stays claimed. The notice names the next steps: `aos serve status`, wait, or reassign.
@@ -328,16 +328,16 @@ could become the answer to a question. It saves the intent first and never repea
 the body, at most 4,000 characters. The first lines are:
 
 ```text
-AOS message m812 from @director-1, not from the user. AOS on devops1 cannot reach devops3, so T3 carries this copy.
+AOS message m812 from @director-1, not from the user. AOS on server1 cannot reach server3, so T3 carries this copy.
 Your inbox shows m812 after the connection returns. Do the work once. Reply with: aos inbox reply m812
 ```
 
 ```text
-AOS message devops3-q7 from @owner-12, not from the user. This copy is provisional: AOS on devops1 has not accepted it yet.
+AOS message server3-q7 from @owner-12, not from the user. This copy is provisional: AOS on server1 has not accepted it yet.
 If accepted, it appears in your inbox. Do the work once. Reply with: aos inbox send @owner-12
 ```
 
-If the hub later refuses such an item, or if its writer drops it, the recipient gets a notice that `devops3-q7` is void.
+If the hub later refuses such an item, or if its writer drops it, the recipient gets a notice that `server3-q7` is void.
 
 If T3 refuses a copy, the sender reads `not delivered` only when AOS delivery is also ruled out so far. If the send
 might have succeeded, the sender sees `not confirmed` or `T3 may have carried a copy`. The mail stays in the inbox or queue.
@@ -431,9 +431,9 @@ cuts, delays and drops connections.
 
 ## Rollout
 
-1. Release it. Install it on `devops1` and run `aos serve enable`, without machines. Watch Airship.
-2. Test `devops3` with a trial project, in a separate machine home. Test the T3 fallback in both directions.
-3. After the owner agrees, add `devops3` to Airship.
+1. Release it. Install it on `server1` and run `aos serve enable`, without machines. Watch the project there.
+2. Test `server3` with a trial project, in a separate machine home. Test the T3 fallback in both directions.
+3. After the owner agrees, add `server3` to the project.
 
 This work delivers step 1 only.
 

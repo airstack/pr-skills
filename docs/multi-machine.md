@@ -6,7 +6,7 @@ and see the same boards, seats and mail.
 - The **hub** is the main machine. It holds the only database and runs `aos serve`.
 - A **spoke** is another machine. It holds no state of the project and runs `aos link`.
 
-In the examples the hub is `devops1` and the spoke is `devops3`.
+In the examples the hub is `server1` and the spoke is `server3`.
 
 **A hub without machines needs no change.** If all agents run on one machine, do not turn on anything here. Commands on the
 hub still use the local database. The server handles requests from spokes and jobs for remote T3 threads.
@@ -56,7 +56,7 @@ If the server cannot bind, check `bind_error` in `aos serve status`. It checks t
 1. On the hub, in the primary checkout, allow the machine:
 
    ```sh
-   aos serve add devops3
+   aos serve add server3
    ```
 
    If the command names older AOS processes, stop them or wait for their end. Then run it again. An older release does not know
@@ -72,9 +72,9 @@ If the server cannot bind, check `bind_error` in `aos serve status`. It checks t
 5. Run `aos link status` on the spoke. `up` is `true`.
 6. Start an agent on the spoke as usual, with `aos seat start`.
 
-For another project, run `aos serve add devops3` in its checkout on the hub. It prints no new token. Then run
+For another project, run `aos serve add server3` in its checkout on the hub. It prints no new token. Then run
 `aos link enable` in the checkout on the spoke with the same token. If you lost the token or the spoke got another Tailscale
-address, use `aos serve add devops3 --new-token`, then connect the spoke again.
+address, use `aos serve add server3 --new-token`, then connect the spoke again.
 
 ## What differs on a spoke
 
@@ -93,7 +93,7 @@ On the spoke:
 | Command | Result |
 |---|---|
 | `aos inbox --wait` | It stays open and connects again. |
-| Private mail to a seat, a lane, a board or a message, and `aos board complete` | Saved in the queue if the link has the seat’s context from a previous call. The command prints the queue ID, such as `devops3-q7`, and ends with exit 0. |
+| Private mail to a seat, a lane, a board or a message, and `aos board complete` | Saved in the queue if the link has the seat’s context from a previous call. The command prints the queue ID, such as `server3-q7`, and ends with exit 0. |
 | Other commands that need the hub | `UNAVAILABLE` before sending. A write whose answer was lost returns `UNCERTAIN`. |
 
 - Local work, commits and `git push` still work. Do not claim, approve or merge until the hub returns.
@@ -103,9 +103,9 @@ On the spoke:
 - A command that starts within 30 seconds of creation runs like a local command. After that the hub checks the original
   session and any assignment claim, refuses mail that would become public and adds the queue ID to delivered mail.
   The agent’s next command reports a refusal.
-- `aos link drop devops3-q7` deletes a queued item. If the item was sent, it needs proof from the hub that it never ran.
+- `aos link drop server3-q7` deletes a queued item. If the item was sent, it needs proof from the hub that it never ran.
 
-On the hub, reports show one line such as `devops3 · unreachable since 10:42 UTC · 6 seats, 4 assignments`. After 5 minutes
+On the hub, reports show one line such as `server3 · unreachable since 10:42 UTC · 6 seats, 4 assignments`. After 5 minutes
 the supervisor gets one notice. Check `aos serve status`, then wait or reassign the work. After a reassignment, the old owner may
 still work and does not know about it.
 
@@ -127,7 +127,7 @@ queue, because the spoke does not know its recipient.
 |---|---|
 | `AOS message m812 from @director-1, not from the user` in its thread | A copy. The inbox shows the same message later. Do the work once. |
 | `This copy is provisional` | The hub has not confirmed delivery. A message that started within 30 seconds can appear without a queue ID. |
-| `devops3-q7 is void` | The hub refused the message or its writer dropped it. Do not act on the copy. |
+| `server3-q7 is void` | The hub refused the message or its writer dropped it. Do not act on the copy. |
 | `not delivered · T3: …` | T3 did not take the copy. AOS does not try T3 again. The mail stays in the inbox or in the queue. |
 | `T3 may have carried a copy` | The result is unknown. AOS does not repeat the send. |
 
@@ -153,7 +153,7 @@ Update the skills as described in [Install](../guides/install.md#upgrade).
 1. Let the queue on the spoke empty. `aos link status` shows both the queue and `voids`, the void copies that the hub does not
    know yet. Wait until both are empty.
 2. Reassign or complete the work of its seats. Then retire each seat with `aos seat retire @owner-12`.
-3. On the hub, run `aos serve remove devops3`. `--project ID` removes one project only.
+3. On the hub, run `aos serve remove server3`. `--project ID` removes one project only.
 
    The command stops new calls and waits up to five minutes for reserved and running writes. If seats are still active, it lists them, removes nothing and
    lets the machine work again. While it runs, another `aos serve add` or `aos serve remove` for the machine is refused.
@@ -181,7 +181,7 @@ other machines, and the supervisor gets a notice from the next AOS wait.
 | `address` is empty | Allow a machine first. Then check `tailscale ip -4` on the hub. The server tries again every 10 seconds. |
 | `… is down` with the name of the server, in a report | Run `systemctl --user status aos-serve-0.10` on the hub. |
 | `Link down` from `aos doctor` on the spoke | Run `systemctl --user status aos-link-0.10` there. Then check the hub. |
-| The machine is up, but its calls stop after an address change | Use `aos serve add devops3 --new-token` and connect the spoke again. |
+| The machine is up, but its calls stop after an address change | Use `aos serve add server3 --new-token` and connect the spoke again. |
 | `The project uses the pin …` | Set `aos` in `project.jsonc` on the hub to the series, for example `0.10`. |
 | `STATE_BUSY` on many calls | The hub runs 8 commands and 32 waits for spokes at a time. End waits that nobody needs. |
 | `The queue is not empty` | Wait for the hub, or drop each item. |
