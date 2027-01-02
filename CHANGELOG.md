@@ -9,7 +9,7 @@ No repository change is required. The skills did not change.
 
 - **A merge event names its train also when AOS reads the PR at once.** GitHub shows a PR as merged some seconds before it
   shows which PR brought it in. AOS asked only once, so an event could miss its `train`. If no train shows, AOS now waits until the merge is 20
-  seconds old and asks once more. So AOS can report a merge with `gh` or on the GitHub page up to 20 seconds later. (#561)
+  seconds old and asks once more. So AOS can report a merge with `gh` or on the GitHub page up to 20 seconds later. For the same reason, an inspection of a seat's own uncertain merge stays uncertain until then. (#561)
 
 ## v0.10.40 — 2027-01-02
 

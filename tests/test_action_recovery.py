@@ -208,8 +208,8 @@ class GithubRecovery(unittest.TestCase):
             replace(attempt, until=time.monotonic() + 60),
         ):
             self.assertFalse(self.lost(pending, row)[0].settled)
-        merged = dict(row, merged=True, merge_commit_sha="abc", merged_at="2030-01-01T00:00:09Z")
-        train = dict(number=40, merged_at="2030-01-01T00:00:07Z", base=dict(ref="main"))
+        merged = dict(row, merged=True, merge_commit_sha="abc", merged_at="2026-01-01T00:00:09Z")
+        train = dict(number=40, merged_at="2026-01-01T00:00:07Z", base=dict(ref="main"))
         self.assertEqual(self.lost(attempt, merged, [])[0].status, "confirmed")
         self.assertEqual(self.lost(attempt, merged, [dict(train, merged_at=merged["merged_at"])])[0].status,
                          "uncertain")
@@ -217,4 +217,8 @@ class GithubRecovery(unittest.TestCase):
         self.assertEqual((result.status, result.proof), ("absent", "merged through #40, not by this attempt"))
         self.assertIn(f"commits/{HEAD}/pulls", path)
         self.assertEqual(self.lost(attempt, merged, APIError("HTTP 503"))[0].status, "uncertain")
+        # GitHub can show the merge before it shows the train.
+        with patch("aos.adapters.github.settling", return_value=3):
+            self.assertEqual(self.lost(attempt, merged, [])[0].status, "uncertain")
+            self.assertEqual(self.lost(attempt, merged, [train])[0].status, "absent")
         self.assertFalse(self.lost(attempt, dict(row, id=99))[0].settled)

@@ -554,8 +554,10 @@ class Providers(unittest.TestCase):
                 name = self.adapter.train(self.source, dict(head="a"*40, target="main", merged_at=at))
                 self.assertEqual(name, "pr:sample/project#40")
                 clock.sleep.assert_called_once_with(wait)
-            self.client.data["containing"] = []
+            # Another PR with the same head can show before the train.
+            self.client.data["containing"] = [dict(rows[0], number=41)]
         with patch("aos.adapters.github.SETTLE", 20), patch("aos.adapters.github.time") as clock:
+            self.client.data["containing"] = []
             clock.time.return_value = at + 21
             self.assertEqual(self.adapter.train(self.source, dict(head="a"*40, target="main", merged_at=at)), "")
             clock.sleep.assert_not_called()
