@@ -107,6 +107,12 @@ def history(root, cursor, result, sent=None):
                             row["head"] = head
                         if kind == "pr tests publish" and data.get("state") in STATES:
                             row["state"] = data["state"]
+                        if kind == "pr merge" and data.get("observed") is True:
+                            row["observed"] = True
+                            if type(data.get("merged_at")) in (int, float):
+                                row["merged_at"] = data["merged_at"]
+                            if train := topic(data.get("train")):
+                                row["train"] = train
                 if event["type"] in ("memory.create", "memory.update", "memory.delete"):
                     row["memory"] = dict(version=1, id=event["subject"],
                                          type=event["data"]["memory_type"], revision=event["data"]["revision"])

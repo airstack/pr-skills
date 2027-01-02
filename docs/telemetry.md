@@ -65,7 +65,20 @@ For one session, including tool calls outside AOS, use [`aos seat trace`](comman
 | `wait.` | `wait.started`, `wait.ended` |
 | `attempt.`, `sync.` | `attempt.started`, `attempt.confirmed`, `attempt.uncertain`, `sync.stuck` |
 | `board.`, `control.` | `board.directed`, `board.resumed`, `control.overridden` |
-| `workflow.recorded` | One confirmed PR step. `data.kind_name` names the command and `data.verdict` a review result. |
+| `workflow.recorded` | One confirmed PR step. `data.kind_name` names the command and `data.verdict` a review result. See [Merges](#merges). |
+
+## Merges
+
+Each merged PR has one `workflow.recorded` event with `data.kind_name` `pr merge` and the merged `data.head`. Its
+`recorded_at` is the time when AOS recorded it.
+
+- A merge with `aos pr merge` belongs to the seat that ran it.
+- A merge that AOS only saw on GitHub has `data.observed: true` and the seat `system`. This is a merge with `gh`, on
+  the GitHub page or through another PR, such as a merge train. `data.merged_at` is GitHub's time in Unix seconds.
+- `data.train` is the PR whose merge brought this head into the target. AOS leaves it out if GitHub gives no clear answer.
+
+A PR that had already merged when AOS first read it has no event. The telemetry export has the same fields as `action`
+(`merge`), `head`, `observed`, `merged_at` and `train`.
 
 ## Settings of a session
 

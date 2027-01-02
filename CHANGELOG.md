@@ -3,6 +3,17 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.39 — 2027-01-02
+
+No repository change is required. The landing guide in the skills has a new section.
+
+- **AOS records a merge that it did not make.** A merge train merges several PRs through one PR, and GitHub marks all of
+  them as merged. AOS recorded only the PR of the train. Now each PR has one merge event, with its own head, the time from
+  GitHub and the PR of the train. A merge with `gh` or on the GitHub page is recorded too. These events are marked as observed and
+  belong to no seat. There are no events for older merges. See [Merges](docs/telemetry.md#merges). (#557)
+- **The telemetry export has three new fields** for such a merge: `observed`, `merged_at` and `train`. (#557)
+- **The landing guide says how to merge a train.** (#557)
+
 ## v0.10.38 — 2026-12-31
 
 No repository change is required. The skills did not change.

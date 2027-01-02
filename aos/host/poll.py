@@ -155,6 +155,21 @@ def prepare(store, adapter, source, item, before=None):
     return item, (key, rev)
 
 
+def containing(store, adapter, source, items, failures):
+    """Name the PR that brought each newly merged PR in. Only such a PR costs a request."""
+    lookup = getattr(adapter, "train", None)
+    trains = {}
+    for item, _ in items:
+        if lookup and item and imports.newly_merged(store.db, source, item):
+            try:
+                trains[item.object] = lookup(source, item.facts)
+            except Exception as exc:
+                # Retry the poll, but a lasting failure must not hide the merge.
+                if failures < 3 or getattr(exc, "limited_until", None):
+                    raise
+    return trains
+
+
 def log_failure(root, topic, cause):
     """Hourly private segments share the project log age and size sweep."""
     now = time.time()
@@ -222,6 +237,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
             prepare(store, adapter, source, item, before)
             for item in {i.object: i for i in page.items}.values()
         ]
+        trains = containing(store, adapter, source, items, feed["failures"])
 
         def commit(batch, final):
             with ExitStack() as stack:
@@ -250,7 +266,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
                 def write(tx):
                     check(tx.db, lease, cursor)
                     for item, files in staged:
-                        imports.accept(tx, source, item, files, page.observed)
+                        imports.accept(tx, source, item, files, page.observed, trains.get(item.object, ""))
                     added = sum(item.kind == "earlier" for item, _ in staged)
                     # The first scan can take several polls. All use the same start.
                     # A start that did not fit is gone for good.

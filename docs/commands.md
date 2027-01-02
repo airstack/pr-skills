@@ -202,6 +202,7 @@ pr export PR
   block. Use GitHub branch protection for rules that must hold.
 - One merge at a time runs per board. A second merge returns `MERGE_LOCKED`.
 - GitHub can change the target branch between the check and the merge. AOS reports a difference.
+- The poll also records a merge that somebody made without AOS, and each PR that came in with a merge train. See [Merges](telemetry.md#merges).
 - To check an uncertain change, replace all arguments with `--inspect ATTEMPT`. See
   [Other changes cannot wait](github.md#other-changes-cannot-wait).
 - `pr tests` shows the failed jobs. It never starts CI.

@@ -320,6 +320,11 @@ def resolve(tx, actor, operation):
         )
         db.execute("DELETE FROM merge_locks WHERE operation=?", (operation,))
         attempt_event(tx, operation, attempt.number, "sync.resolved")
+        from . import actions
+
+        action, topic = db.execute("SELECT action,subject FROM actions WHERE id=?", (operation,)).fetchone()
+        if action == "pr merge":
+            actions.held_merge(tx, topic)
         return f"{operation} · resolved locally · no resend"
     if (
         not row

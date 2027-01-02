@@ -827,6 +827,30 @@ class Github:
             strict=cache.get("strict"),
         ), cache
 
+    def train(self, source, facts):
+        """The PR whose merge brought this head into the target branch, or "" for a merge of its own.
+
+        GitHub marks every PR whose head is in a merged branch as merged, just after the PR of that branch.
+        """
+        merged = []
+        for page in range(1, 4):
+            rows = self.client(
+                f"repos/{source.repo}/commits/{facts['head']}/pulls?per_page={SIZE}&page={page}"
+            )
+            merged += [
+                (timestamp(row["merged_at"]), row["number"]) for row in rows
+                if row["number"] != int(source.number) and row["merged_at"]
+                and row["base"]["ref"] == facts["target"]
+                and timestamp(row["merged_at"]) <= facts["merged_at"]
+            ]
+            if len(rows) < SIZE:
+                break
+        merged.sort()
+        # Trains inside a train can end in the same second. No name is better than a wrong one.
+        if not merged or len(merged) > 1 and merged[0][0] == merged[1][0]:
+            return ""
+        return source.topic.removesuffix(str(source.number)) + str(merged[0][1])
+
     def summaries(self, sources):
         from .github_summary import summaries
         return summaries(self.client, sources)

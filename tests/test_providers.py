@@ -18,7 +18,7 @@ from aos.core import claims, polling, sync, topics
 from aos.core.store import Failure
 from aos.host import poll, projects
 from aos.host.cli import Host
-from aos.sdk import Instance
+from aos.sdk import Instance, Outcome
 from tests.base import retry_fixture_writes
 from tests.test_host import repo
 
@@ -97,6 +97,10 @@ class Replay:
             size = int(args.get("per_page", [100])[0])
             start = (int(args.get("page", [1])[0]) - 1) * size
             return self.data["reviews"][start : start + size]
+        if path.startswith("/commits/") and path.endswith("/pulls"):
+            if self.data.get("containing", []) is None:
+                raise APIError("HTTP 500")
+            return self.data.get("containing", [])
         if path.endswith("/statuses"):
             return self.data.get("statuses", [])
         if path.endswith("/check-runs"):
@@ -491,6 +495,132 @@ class Providers(unittest.TestCase):
         self.scan()
         self.db.execute("UPDATE sources SET due=1")
         self.db.execute("UPDATE obligations SET closed='test' WHERE closed IS NULL")
+
+    def merged_remotely(self, *others, head="a"*40):
+        """GitHub shows PR 12 as merged. `others` are the PRs that contain its head."""
+        self.offer = self.enterContext(patch.object(self.host.store.history, "offer"))
+        at = int(time.time()) - 10
+        self.client.data["pr"].update(state="closed", merged=True, merged_at=iso(at), updated_at=iso(at))
+        self.client.data["pr"]["head"] = dict(self.client.data["pr"]["head"], sha=head)
+        self.client.data["containing"] = [dict(number=12, merged_at=iso(at), base=dict(ref="main"))] + [
+            dict(number=number, merged_at=None if age is None else iso(at - age), base=dict(ref=base))
+            for number, age, base in others
+        ]
+        return at
+
+    def merges(self):
+        """The stored merge events, as the history gets them."""
+        return [e["data"] | {"topic": e["topic"], "seat": e["seat_id"]} for call in self.offer.call_args_list
+                for e in call.args[0] if e["type"] == "workflow.recorded" and e["data"]["kind_name"] == "pr merge"]
+
+    def test_train_merge(self):
+        self.own()
+        self.scan()
+        at = self.merged_remotely((40, 2, "main"), (41, None, "main"), (42, 9, "other"), (43, 0, "main"),
+                                  (44, -5, "main"))
+        for _ in range(3):
+            self.scan()
+            self.client.data["pr"].update(updated_at=iso(time.time()), title="Edited")
+        self.assertEqual(sum("/commits/" in url and "/pulls?" in url for url in self.client.calls), 1)
+        row = tuple(self.db.execute("SELECT kind,head,actor,operation FROM workflow").fetchone())
+        self.assertEqual(row, ("pr merge", "a"*40, "system", None))
+        self.assertIn("merged on GitHub with pr:sample/project#40", self.call("report", "pr:12"))
+        event, = self.merges()
+        self.assertEqual(event, dict(kind_name="pr merge", head="a"*40, observed=True, merged_at=at,
+                                     train="pr:sample/project#40", seat="system",
+                                     topic=self.source.topic))
+
+    def test_merge_outside_aos(self):
+        self.own()
+        self.scan()
+        self.merged_remotely((41, None, "main"), (44, -5, "main"), head="b"*40)
+        self.scan()
+        event, = self.merges()
+        self.assertEqual((event["head"], event["observed"]), ("b"*40, True))
+        self.assertNotIn("train", event)
+
+    def test_train_tie_has_no_name(self):
+        self.own()
+        self.scan()
+        self.merged_remotely((40, 2, "main"), (41, 2, "main"))
+        self.scan()
+        self.assertEqual(self.one("SELECT detail FROM workflow"), "merged on GitHub, not by aos")
+
+    def test_old_merge_is_not_recorded(self):
+        self.merged_remotely((40, 2, "main"))
+        self.own()
+        self.scan()
+        self.client.data["pr"].update(updated_at=iso(time.time()), title="Edited")
+        self.scan()
+        self.assertEqual(self.one("SELECT count(*) FROM workflow"), 0)
+
+    def test_created_pr_merged_before_first_poll(self):
+        self.own()
+        self.db.execute("""INSERT INTO workflow VALUES('e',?,?,'pr create','','s',1,'op','created')""",
+                        (self.source.topic, "a"*40))
+        self.merged_remotely((40, 2, "main"))
+        self.scan()
+        self.assertEqual(self.one("SELECT count(*) FROM workflow WHERE kind='pr merge'"), 1)
+
+    def test_train_lookup_failure_delays_then_records(self):
+        self.own()
+        self.scan()
+        self.merged_remotely()
+        self.client.data["containing"] = None
+        for failures in range(3):
+            self.db.execute("UPDATE sources SET due=0")
+            with self.assertRaises(APIError):
+                self.scan()
+            self.assertEqual(self.one("SELECT count(*) FROM workflow"), 0)
+        self.db.execute("UPDATE sources SET due=0")
+        self.scan()
+        self.assertEqual(self.one("SELECT detail FROM workflow"), "merged on GitHub, not by aos")
+
+    def own_merge(self, status):
+        """A seat's merge of PR 12 that has no known result."""
+        self.own()
+        self.scan()
+        with patch("aos.host.sync.Sender.push", return_value=Outcome("uncertain", "lost")), \
+                self.assertRaises(Failure) as error:
+            self.call("pr", "merge", "12", "--head", "a"*40, actor=1)
+        self.assertEqual(error.exception.code, "UNCERTAIN")
+        self.merged_remotely((40, 2, "main"))
+        self.scan()
+        self.assertEqual(self.one("SELECT count(*) FROM workflow"), 0)
+        operation = error.exception.details["attempt"]
+        if status == "resolved":
+            self.enterContext(patch("aos.core.sync.claims.gone", return_value=True))
+            self.call("inbox", "resolve", operation)
+            return
+        self.db.execute("UPDATE attempts SET until=0")
+        with patch("aos.core.actions.claims.gone", return_value=True), \
+                patch("aos.core.claims.gone", return_value=True), \
+                patch.object(self.adapter, "inspect_action", return_value=Outcome(status, "x", True)):
+            try:
+                self.call("pr", "merge", "--inspect", operation, actor=1)
+            except Failure as exc:
+                self.assertEqual(exc.details["status"], "absent")
+
+    def test_own_merge_confirmed_late_is_the_only_record(self):
+        self.own_merge("confirmed")
+        self.client.data["pr"].update(updated_at=iso(time.time()), title="Edited")
+        self.scan()
+        event, = self.merges()
+        self.assertNotIn("observed", event)
+        self.assertNotEqual(event["seat"], "system")
+        self.assertNotIn("held_merge", self.one("SELECT details FROM facts WHERE kind='state'"))
+
+    def test_own_merge_absent_releases_the_held_record(self):
+        self.own_merge("absent")
+        self.client.data["pr"].update(updated_at=iso(time.time()), title="Edited")
+        self.scan()
+        event, = self.merges()
+        self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
+
+    def test_own_merge_resolved_by_hand_releases_the_held_record(self):
+        self.own_merge("resolved")
+        event, = self.merges()
+        self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
 
     def polled(self):
         from aos.host.duties import Duties

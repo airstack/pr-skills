@@ -263,6 +263,46 @@ def evidence(
     return f"local · {topic} · {kind} · {head} · {detail}"
 
 
+def merging(db, topic):
+    """A merge of this PR by a seat whose result is still unknown."""
+    return db.execute(
+        """SELECT 1 FROM actions a JOIN attempts t ON t.operation=a.id
+           WHERE a.subject=? AND a.action='pr merge'
+           AND (t.status IN ('started','uncertain') OR t.quarantine) LIMIT 1""",
+        (topic,),
+    ).fetchone() is not None
+
+
+def observed_merge(tx, topic, head, merged_at, train):
+    """Record a merge that GitHub reports and no seat made here. No seat may own the event."""
+    event = tx.event(
+        "workflow.recorded", topic, topic=topic, seat="system", head=head, kind_name="pr merge",
+        observed=True, merged_at=merged_at, **(dict(train=train) if train else {}),
+    )
+    event.update(actor="system", execution=None, operator=False)
+    tx.db.execute(
+        "INSERT INTO workflow VALUES(?,?,?,?,?,?,?,NULL,'')",
+        (event["id"], topic, head, "pr merge",
+         f"merged on GitHub with {train}" if train else "merged on GitHub, not by aos",
+         "system", event["recorded_at"]),
+    )
+
+
+def held_merge(tx, topic):
+    """The seat's own merge did not happen. Record the merge that the poll saw meanwhile."""
+    row = tx.db.execute(
+        """SELECT host,resource,object,details FROM facts WHERE topic=? AND kind='state' AND deleted=0
+           AND json_extract(details,'$.held_merge') IS NOT NULL""", (topic,)
+    ).fetchone()
+    if not row or merging(tx.db, topic):
+        return
+    details = json.loads(row["details"])
+    train = details.pop("held_merge")
+    tx.db.execute("UPDATE facts SET details=? WHERE host=? AND resource=? AND object=?",
+                  (json.dumps(details), *tuple(row)[:3]))
+    observed_merge(tx, topic, details["head"], details.get("merged_at"), train)
+
+
 def finish(tx, actor, attempt, outcome, policy, inspect, reader):
     """`reader` is the seat whose receipt reports this result. Recovery has none."""
     db = tx.db
@@ -321,7 +361,7 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
             # A later poll can legitimately return to the same draft version.
             patch = dict(draft=False)
             if row["action"] == "pr merge":
-                patch.update(state="closed", merged=True)
+                patch.update(state="closed", merged=True, held_merge=None)
             db.execute(
                 """UPDATE facts SET details=json_patch(details,?),version=?
                    WHERE topic=? AND provider=? AND resource=? AND kind='state' AND deleted=0""",
@@ -421,4 +461,6 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
                     tx, topic, row["head"], verdict, row["actor"],
                     told_seat=told, keep=not completed,
                 )
+    elif status != "confirmed" and row["action"] == "pr merge":
+        held_merge(tx, row["subject"])
     return status, completed, mail.receipt_notes(ended, reader)
