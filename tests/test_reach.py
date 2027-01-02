@@ -2559,6 +2559,22 @@ class Reach(CoordinationCase):
         self.assertIn("target", reads)
         self.assertIsNone(self.row("SELECT wake_error FROM threads WHERE seat=?", self.seat)[0])
 
+    def test_09_one_read_gives_the_launch_and_settles_the_wake(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        self.expire_hold()
+        original = self.adapter.threads.evidence
+        def evidence(_, data, *, summary=False):
+            state = original(data, summary=summary)
+            return {k: v for k, v in state.items() if k != "launch"} if summary else state
+        before = len(self.calls())
+        with patch.object(reach, "DUE", reach.DUE.replace("AS unobserved", "*0+1 AS unobserved")), \
+                patch.object(type(self.adapter.threads), "evidence", evidence):
+            self.sample()
+        self.assertEqual([c[0] for c in self.calls()[before:]].count("read"), 1)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+
     def test_09_failing_reads_do_not_keep_out_other_lost_wakes(self):
         self.start()
         self.sample()

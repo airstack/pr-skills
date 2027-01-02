@@ -317,14 +317,13 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
                     project = name
                     state = summaries[thread]
                     break
-        if row["unobserved"] and state and "launch" not in state and "error" not in state:
+        settles = row["seat"] == lost and state and state.get("availability") == "dormant" and not state.get("latest_run")
+        if settles or row["unobserved"] and state and "launch" not in state and "error" not in state:
             detail = observe(adapter, row)
-            if detail and "launch" in detail:
-                state = dict(state, launch=detail["launch"])
-        if row["seat"] == lost and state and state.get("availability") == "dormant" and not state.get("latest_run"):
-            detail = observe(adapter, row)
-            if detail and "availability" in detail:
+            if settles and detail and "availability" in detail:
                 state = detail
+            elif detail and "launch" in detail:
+                state = dict(state, launch=detail["launch"])
         deferred = False
         if state is None:
             state = observe(adapter, row)
