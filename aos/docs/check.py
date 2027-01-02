@@ -236,7 +236,7 @@ class Checker:
                     role_reads=self.role_reads, deferred=self.deferred)
 
 
-def installed(roots):
+def installed(roots, *, guides=True):
     folder = roots.checkout / ".agents/skills"
     try:
         _, files, _ = skills.manifest(roots.checkout)
@@ -248,7 +248,7 @@ def installed(roots):
             if not path.is_relative_to(folder) or ".." in path.parts:
                 raise Partial
             yield path, folder
-    for key in ("pr", "aos"):
+    for key in ("pr", "aos") if guides else ("pr",):
         try:
             folder = roots.root(key)
         except Refusal:

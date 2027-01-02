@@ -21,6 +21,9 @@ PREFIX:PATH     file in a doc directory: aos:, pr:, docs: and repo prefixes
 workspace:PATH  current seat workspace when memory is enabled
 PREFIX: PREFIX:dir/  list a directory
 @name           repo alias from docAliases. Never a seat.
+--references    optional documents of one role
+
+Repo documents that AOS, roles and skills need: aos docs list
 
 aos read --dirs
 aos read aos:

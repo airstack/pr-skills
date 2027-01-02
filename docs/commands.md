@@ -23,6 +23,8 @@ Put these flags before the command: `aos --dry-run pr merge 41`.
 |---|---|
 | `aos read SELECTOR…` | Print a file, line range, section or search result. |
 | `aos read --dirs`, `--aliases`, `--references` | List document directories, aliases and a role's references. |
+| `aos docs list [--verbose]` | List the repo files and headings that the settings, roles and installed skills point to, and who uses them. |
+| `aos docs check` | Show only the missing and invalid ones. Exit 1 if there is one, 2 if the list is not complete. For CI. |
 | `aos config` | Show the settings that this project or machine sets, below the file that sets them. It always shows where new messages are public. The last line counts the other defaults. |
 | `aos config --verbose` | Show every setting, also the defaults, below its source. |
 | `aos config PREFIX…` | Show every setting under a path, also the defaults. |
