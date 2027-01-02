@@ -75,7 +75,8 @@ Each merged PR has one `workflow.recorded` event with `data.kind_name` `pr merge
 - A merge with `aos pr merge` belongs to the seat that ran it.
 - A merge that AOS only saw on GitHub has `data.observed: true` and the seat `system`. This is a merge with `gh`, on
   the GitHub page or through another PR, such as a merge train. `data.merged_at` is GitHub's time in Unix seconds.
-- `data.train` is the PR whose merge brought this head into the target. AOS leaves it out if GitHub gives no clear answer.
+- `data.train` is the PR whose merge brought this head into the target. AOS leaves it out if GitHub gives no
+  clear answer or the request fails three times more.
 
 A PR that had already merged when AOS first read it has no event. The telemetry export has the same fields as `action`
 (`merge`), `head`, `observed`, `merged_at` and `train`.

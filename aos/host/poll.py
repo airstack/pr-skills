@@ -3,6 +3,7 @@
 import json
 import os
 import random
+lazy import re
 from contextlib import ExitStack
 from dataclasses import replace
 from aos.sdk import Source
@@ -155,8 +156,11 @@ def prepare(store, adapter, source, item, before=None):
     return item, (key, rev)
 
 
-def containing(store, adapter, source, items, failures):
-    """Name the PR that brought each newly merged PR in. Only such a PR costs a request."""
+def containing(store, adapter, source, items, error):
+    """Name the PR that brought each newly merged PR in. Only such a PR costs a request.
+
+    `error` is the last poll error. It counts the lookups that failed in a row, and no other failure.
+    """
     lookup = getattr(adapter, "train", None)
     trains = {}
     for item, _ in items:
@@ -164,8 +168,14 @@ def containing(store, adapter, source, items, failures):
             try:
                 trains[item.object] = lookup(source, item.facts)
             except Exception as exc:
+                if getattr(exc, "limited_until", None):
+                    raise
+                failed = re.search(r"train lookup (\d+)", error or "")
+                failed = int(failed[1]) + 1 if failed else 1
                 # Retry the poll, but a lasting failure must not hide the merge.
-                if failures < 3 or getattr(exc, "limited_until", None):
+                if failed <= 3:
+                    cause = getattr(exc, "poll_diagnostic", None) or type(exc).__name__
+                    exc.poll_diagnostic = f"train lookup {failed} · {cause}"
                     raise
     return trains
 
@@ -237,7 +247,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
             prepare(store, adapter, source, item, before)
             for item in {i.object: i for i in page.items}.values()
         ]
-        trains = containing(store, adapter, source, items, feed["failures"])
+        trains = containing(store, adapter, source, items, feed["error"])
 
         def commit(batch, final):
             with ExitStack() as stack:

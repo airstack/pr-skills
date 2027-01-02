@@ -29,9 +29,7 @@ def newly_merged(db, source, item):
     """GitHub reports a merge that AOS did not know. A PR first seen after its merge is not new."""
     if item.kind != "state" or not item.facts.get("merged") or not source.topic.startswith("pr:"):
         return False
-    if db.execute(
-        "SELECT 1 FROM workflow WHERE topic=? AND kind='pr merge'", (source.topic,)
-    ).fetchone():
+    if actions.merge_recorded(db, source.topic):
         return False
     if old := previous(db, source, item):
         return not old["deleted"] and not json.loads(old["details"]).get("merged")

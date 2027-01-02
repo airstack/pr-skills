@@ -136,6 +136,9 @@ def start(tx, actor, r, sender, policy):
     if r.deadline <= time.monotonic():
         raise Failure("FENCED", message="Reservation expired")
     check_outstanding(tx.db, a, actor)
+    if a.lock and merge_recorded(tx.db, a.topic):
+        # The poll saw the merge after the preflight.
+        raise Failure("CONFLICT", message=f"{a.topic} is already merged")
     if a.verdict in ("approved", "approved-comment"):
         # Check in the dispatch transaction, after the outstanding-attempt fence.
         prior = tx.db.execute(
@@ -261,6 +264,13 @@ def evidence(
         ),
     )
     return f"local · {topic} · {kind} · {head} · {detail}"
+
+
+def merge_recorded(db, topic):
+    """Each PR has one merge record. A merged PR cannot merge again."""
+    return db.execute(
+        "SELECT 1 FROM workflow WHERE topic=? AND kind='pr merge'", (topic,)
+    ).fetchone() is not None
 
 
 def merging(db, topic):
@@ -399,8 +409,9 @@ def finish(tx, actor, attempt, outcome, policy, inspect, reader):
                     proof=outcome.proof, url=outcome.url, review_id=outcome.review_id,
                     **(check or {"context": None}),
                 ))
-            evidence(tx, row["actor"], topic, row["head"], row["action"],
-                     detail, data["evidence"], op, **fields)
+            if row["action"] != "pr merge" or not merge_recorded(db, topic):
+                evidence(tx, row["actor"], topic, row["head"], row["action"],
+                         detail, data["evidence"], op, **fields)
         if data["evidence"] == "review" and verdicts.superseded(
             db, topic, row["actor"], outcome.review_id
         ):

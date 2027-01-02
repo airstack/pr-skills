@@ -27,9 +27,10 @@ A train is one branch that contains several PRs, so that one full test run cover
 1. Merge the exact reviewed head of each PR into the train branch, with a merge commit. GitHub does not recognize a squashed or rebased head.
 2. Open a PR for the train branch with `aos pr create`. Its target is the target of the contained PRs. Test its head.
 3. Land it as above: `aos pr merge <train> --head <full sha>`. Keep the default `--method merge`.
-4. GitHub marks each PR whose head is in the train as merged. AOS records each of them, with its head and the train PR, at its next poll.
-   Never run `aos pr merge` for a contained PR.
-5. Read `aos report pr:<n>` for each contained PR. A PR that is still open got a new head after it joined the train, or has another target.
+4. Never run `aos pr merge` for a contained PR. GitHub marks a PR with the same target as merged when its head is in the train.
+   AOS records that when it next reads the PR. It adds the train PR if GitHub shows it clearly.
+5. Wait a few minutes. Then read `aos report pr:<n>` for each contained PR. For a PR that is still open, first check GitHub itself.
+   If it is open there too, compare its head and target with the train. A new head needs its own review, tests and merge.
 
 ## Check generated files
 

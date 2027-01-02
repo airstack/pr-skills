@@ -8,12 +8,13 @@ import subprocess
 import tempfile
 import time
 from contextlib import closing
+from datetime import datetime
 from email.utils import formatdate
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit, parse_qs
 
-from aos.adapters.github import Missing, APIError, Rejected, unpack, marker, iso
+from aos.adapters.github import Missing, containing, APIError, Rejected, unpack, marker, iso
 from aos.core import claims, polling, sync, topics
 from aos.core.store import Failure
 from aos.host import poll, projects
@@ -576,6 +577,63 @@ class Providers(unittest.TestCase):
         self.scan()
         self.assertEqual(self.one("SELECT detail FROM workflow"), "merged on GitHub, not by aos")
 
+    def test_train_lookup_count_ignores_other_failures(self):
+        self.own()
+        self.scan()
+        self.merged_remotely((40, 2, "main"))
+        rows, self.client.data["containing"] = self.client.data["containing"], None
+        self.db.execute("UPDATE feeds SET failures=9,error='source unavailable · HTTP 502'")
+        with self.assertRaises(APIError):
+            self.scan()
+        self.client.data["containing"] = rows
+        self.db.execute("UPDATE sources SET due=0")
+        self.scan()
+        self.assertIn("#40", self.one("SELECT detail FROM workflow"))
+
+    def test_train_lookup_unclear(self):
+        row = lambda number, at, base="main": dict(number=number, merged_at=at, base=dict(ref=base))
+        t1, t2 = "2027-01-01T00:00:01Z", "2027-01-01T00:00:02Z"
+        at = datetime.fromisoformat(t2).timestamp()
+        many = [row(100 + i, None) for i in range(200)]
+
+        def find(rows):
+            def client(url):
+                page = int(parse_qs(urlsplit(url).query)["page"][0])
+                return rows[24 * (page - 1): 24 * page]
+            return containing(client, "sample/project", 12, "a"*40, "main", at)
+
+        self.assertEqual(find([row(12, t2), row(40, t1)]), 40)
+        self.assertEqual(find(many[:30] + [row(40, t1)]), 40)
+        # Two PRs with one head that merged in the same second would name each other.
+        self.assertIsNone(find([row(12, t2), row(40, t2)]))
+        self.assertIsNone(find([row(40, t1), row(41, t1)]))
+        self.assertIsNone(find([row(40, t1), *many]))
+
+    def test_poll_records_merge_between_preflight_and_dispatch(self):
+        self.own()
+        self.scan()
+        candidate = self.adapter.candidate
+
+        def late(*args, **kwargs):
+            found = candidate(*args, **kwargs)
+            if not hasattr(self, "offer"):
+                self.merged_remotely((40, 2, "main"))
+                self.scan()
+            return found
+
+        with self.direct_sender() as push, patch.object(self.adapter, "candidate", late), \
+                self.assertRaises(Failure) as error:
+            self.call("pr", "merge", "12", "--head", "a"*40, actor=1)
+        self.assertIn("already merged", error.exception.details["message"])
+        push.assert_not_called()
+        event, = self.merges()
+        self.assertEqual(event["train"], "pr:sample/project#40")
+
+    def test_inspection_does_not_claim_a_train_merge(self):
+        self.own_merge("train")
+        event, = self.merges()
+        self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
+
     def own_merge(self, status):
         """A seat's merge of PR 12 that has no known result."""
         self.own()
@@ -593,9 +651,12 @@ class Providers(unittest.TestCase):
             self.call("inbox", "resolve", operation)
             return
         self.db.execute("UPDATE attempts SET until=0")
-        with patch("aos.core.actions.claims.gone", return_value=True), \
-                patch("aos.core.claims.gone", return_value=True), \
-                patch.object(self.adapter, "inspect_action", return_value=Outcome(status, "x", True)):
+        answer = self.adapter.inspect_action
+        if status == "train":
+            self.client.data["pr"]["merge_commit_sha"] = "c"*40
+        else:
+            answer = Mock(return_value=Outcome(status, "x", True))
+        with patch("aos.core.claims.gone", return_value=True), patch.object(self.adapter, "inspect_action", answer):
             try:
                 self.call("pr", "merge", "--inspect", operation, actor=1)
             except Failure as exc:
