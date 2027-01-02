@@ -3,6 +3,13 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.43 — unreleased
+
+No repository change is required. The skills did not change.
+
+- **Background GitHub polls use less CPU.** A poll gets its login from `gh` once and reuses one HTTPS connection for
+  its reads. It still uses `gh` for a proxy, a custom API host or a Unix socket.
+
 ## v0.10.42 — 2027-01-02
 
 No repository change is required. The skills did not change.

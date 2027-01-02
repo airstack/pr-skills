@@ -1,4 +1,4 @@
-"""GitHub REST via gh. No shell, stored credentials or application write retries."""
+"""GitHub via gh and HTTPS. No shell, stored credentials or application write retries."""
 
 import aos
 import json
@@ -135,6 +135,10 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
         match := re.search(rb"HTTP(?:/[\d.]+)? (\d{3})\b", result.stderr)
     ):
         status = match[1].decode()
+    return decode(path, method, data, headers, response, status, head, result.stdout, result)
+
+
+def decode(path, method, data, headers, response, status, head, body, gh=None):
     if response is not None:
         date = re.search(rb"(?im)^date:[ \t]*(.*)$", head)
         response["github_date"] = date[1].strip().decode("ascii", "replace") if date else None
@@ -143,8 +147,10 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
             response["etag"] = tag[1].strip().decode("ascii", "replace")
     if headers and status == "304":
         return None
-    if result.returncode:
-        until = rate_limit(status, head, result.stderr + result.stdout, time.time())
+    failed = gh.returncode if gh else int(status) >= 400
+    if failed:
+        stderr = gh.stderr if gh else b""
+        until = rate_limit(status, head, stderr + body, time.time())
         # A primary GraphQL refusal on a linked-issue lookup cannot exhaust REST.
         if path == "graphql" and re.search(rb"(?im)^x-ratelimit-remaining:\s*0\s*$", head):
             until = None
@@ -159,11 +165,13 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
         ):
             message = "GitHub refused request · HTTP " + status
             if status == "422" and path.endswith("/pulls") and data and data.get("draft"):
-                message += " · " + scrub(result.stderr.decode(errors="replace"))
+                message += " · " + scrub(stderr.decode(errors="replace"))
             error = Rejected(message)
             error.limited_until = until
             raise error
-        detail = diagnostic(result, status) if method == "GET" else None
+        detail = None
+        if method == "GET":
+            detail = diagnostic(gh, status) if gh else f"HTTP {status}"
         if status and status.startswith("5"):
             raise ServerError("GitHub server error", diagnostic=detail)
         if status == "404":
@@ -172,7 +180,7 @@ def api(path, method="GET", data=None, timeout=8, headers=(), *, account=None, r
         error.limited_until = until
         raise error
     try:
-        return json.loads(result.stdout) if result.stdout.strip() else None
+        return json.loads(body) if body.strip() else None
     except ValueError as exc:
         raise APIError("invalid provider response") from exc
 
@@ -701,9 +709,19 @@ class Github:
             remaining = deadline - time.monotonic() - 0.05
             if remaining < self.minimum:
                 raise APIError("poll lease nearly expired")
-            return self.client(*args, timeout=min(kwargs.pop("timeout", 8), remaining), **kwargs)
+            return client(*args, timeout=min(kwargs.pop("timeout", 8), remaining), **kwargs)
 
-        adapter.client = request
+        if self._client is api and "client" not in vars(self):
+            from .github_reads import Reads
+
+            # Keep tracing around the bounded transport. Copies share one login.
+            if not hasattr(self, "_reads"):
+                self._reads = Reads()
+            client = self._reads
+            adapter._client = request
+        else:
+            client = self.client
+            adapter.client = request
         return adapter
 
     def validate(self, payload):
