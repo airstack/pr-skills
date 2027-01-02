@@ -2578,6 +2578,26 @@ class Reach(CoordinationCase):
         os.environ["TEST_MODE"] = "settled"
         self.assertIn("woke", self.run_as("a", "inbox", "ask", self.target, "new mail"))
 
+    def test_09_lost_wake_alerts_in_spite_of_an_acknowledged_alert(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertEqual(self.stall_again(), 1)
+        self.assertTrue(self.quiet())
+        self.lose_wake()
+        self.expire_hold()
+        self.db.execute("UPDATE obligations SET needs_response=0,opened=opened-600 WHERE seat=?", (self.seat,))
+        os.environ["TEST_MODE"] = "fail-send"
+        with patch.dict(self.layers["runtime"], wake_verify_seconds=0.12):
+            self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)
+        self.expire_hold()
+        self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertTrue(self.quiet())  # Only the proof of the loss gives this alert.
+        self.assertIn(f"STRANDED {self.target} · dormant", self.run_as("a", "inbox"))
+
     def test_09_lost_wake_reaches_the_seat_on_the_second_try(self):
         self.start()
         self.sample()

@@ -453,7 +453,7 @@ def acknowledged(store, row, now):
     ).fetchone() is not None
 
 
-def defer_dormant(store, row, grace, *, write=False, cache=None):
+def defer_dormant(store, row, grace, *, write=False, cache=None, lost=False):
     seat = row["id"]
     if parked(store.db, row, store.routing.park_owner, cache=cache):
         if write:
@@ -472,7 +472,7 @@ def defer_dormant(store, row, grace, *, write=False, cache=None):
            AND r.reason IN ('follow-ended','pr-result') LIMIT 1""", (row["id"], time.time() - grace)
     ).fetchone() is not None:
         return True
-    return acknowledged(store, row, time.time())
+    return not lost and acknowledged(store, row, time.time())
 
 
 def describe(row, grace, machine, *, show_thread=True, parking=None, compact=False):
@@ -592,7 +592,8 @@ def clear_if_finished(tx, seat):
         return True
 
 
-def stranded(tx, row, reason="dormant", *, uncertain=False):
+def stranded(tx, row, reason="dormant", *, uncertain=False, lost=False):
+    """Tell the supervisor. `lost` means that no other wake follows, so an older acknowledgement does not count."""
     if not row["role"]:
         return
     if uncertain:
@@ -601,7 +602,9 @@ def stranded(tx, row, reason="dormant", *, uncertain=False):
         return
     if held(row) or claims.away(row, tx.machine_id):
         return
-    if reason in ("dormant", "wakeable-unsettled") and defer_dormant(tx, row, tx.routing.listener_grace, write=True):
+    if reason in ("dormant", "wakeable-unsettled") and defer_dormant(
+        tx, row, tx.routing.listener_grace, write=True, lost=lost
+    ):
         return
     released = False
     if fresh_sample(row, time.time()):
