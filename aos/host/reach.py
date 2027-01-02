@@ -1,8 +1,8 @@
 """Detached project observations and synchronous, post-commit wake attempts."""
 
 from collections import Counter
-import json
-import random
+lazy import json
+lazy import random
 import time
 
 from aos.sdk import WakeNotReserved, WakeUncertain
