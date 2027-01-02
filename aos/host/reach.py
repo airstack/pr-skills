@@ -258,9 +258,9 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
     def observe(adapter, row):
         away = claims.remote(row["provider"])
         left = deadline - time.monotonic()
-        if shows[away] >= MAX_SHOWS or left <= 0:
+        if left <= 0 or row["seat"] != lost and shows[away] >= MAX_SHOWS:
             return
-        shows[away] += 1
+        shows[away] += row["seat"] != lost
         try:
             return adapter.observe(row["thread"], min(4, left))
         except (ValueError, TimeoutError) as exc:
@@ -291,11 +291,11 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             listed[key] = {}
             failed[key] = failure(reason)
 
-    # A listing has no run. Settle a few uncertain wakes with individual reads. Choose by chance, so that reads that
-    # fail each time cannot keep out the others, and leave a read for threads without a listing.
+    # A listing has no run. Settle one uncertain wake per round with an individual read of its own, outside the limit.
+    # Choose by chance, so that a read that fails each time cannot keep out the others.
     lost = {row["key"] for row in store.db.execute(LOST, dict(boot=sampled[0], now=sampled[1], arrival=ARRIVAL))}
     lost = [row["seat"] for row in batch if row["seat"] in lost]
-    lost = set(random.sample(lost, min(len(lost), MAX_SHOWS - 1)))
+    lost = random.choice(lost) if lost else None
     unknown = Counter(row["provider"] for row in batch if not row["project"])
     for row in batch:
         if time.monotonic() >= deadline:
@@ -321,7 +321,7 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             detail = observe(adapter, row)
             if detail and "launch" in detail:
                 state = dict(state, launch=detail["launch"])
-        if row["seat"] in lost and state and state.get("availability") == "dormant" and not state.get("latest_run"):
+        if row["seat"] == lost and state and state.get("availability") == "dormant" and not state.get("latest_run"):
             detail = observe(adapter, row)
             if detail and "availability" in detail:
                 state = detail

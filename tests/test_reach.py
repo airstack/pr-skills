@@ -2538,6 +2538,27 @@ class Reach(CoordinationCase):
             self.sample()
         self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
 
+    def test_09_threads_without_a_listing_do_not_keep_out_a_lost_wake(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        self.expire_hold()
+        project = self.row("SELECT project FROM threads")[0]
+        for name in "wxyz":
+            self.people[name] = replace(self.people["b"], native="n-" + name, thread=name)
+            self.run_as(name, "seat", "start", "owner")
+            self.db.execute("UPDATE threads SET project=?,availability='working' WHERE seat=?", (project, self.token(name).seat))
+        self.db.execute("UPDATE threads SET refreshed_at=1")
+        self.db.execute("UPDATE threads SET refreshed_at=2 WHERE seat=?", (self.seat,))
+        self.age()
+        os.environ["LIST_IDS"] = "target"
+        before = len(self.calls())
+        self.sample()
+        reads = [c[1] for c in self.calls()[before:] if c[0] == "read"]
+        self.assertEqual(len(reads), reach.MAX_SHOWS + 1)
+        self.assertIn("target", reads)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads WHERE seat=?", self.seat)[0])
+
     def test_09_failing_reads_do_not_keep_out_other_lost_wakes(self):
         self.start()
         self.sample()
@@ -2564,12 +2585,12 @@ class Reach(CoordinationCase):
                 raise ValueError("no answer")
             return original(adapter, thread, timeout)
         with patch.object(type(self.adapter), "observe", observe):
-            for _ in range(40):
+            for _ in range(60):
                 self.expire_hold()
                 self.db.execute("UPDATE threads SET refreshed_at=1")
                 count = len(tried)
                 self.sample()
-                self.assertLess(len(tried) - count, reach.MAX_SHOWS)
+                self.assertEqual(len(tried) - count, 1)
                 if self.row("SELECT wake_error FROM threads WHERE seat=?", self.seat)[0] is None:
                     break
         self.assertIsNone(self.row("SELECT wake_error FROM threads WHERE seat=?", self.seat)[0])
