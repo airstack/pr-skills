@@ -17,7 +17,7 @@ from aos.core.diagnostics import scrub
 from aos.core.store import Failure, uid
 
 
-def claim(store, source, duration):
+def claim(store, source, duration, reserved=None):
     holder = claims.identity()
 
     def take(tx):
@@ -25,7 +25,7 @@ def claim(store, source, duration):
             "SELECT cursor,due FROM sources WHERE id=?", (source,)
         ).fetchone()
         if due <= time.time():
-            lease = claims.acquire(tx, "poll", source, holder, duration)
+            lease = claims.acquire(tx, "poll", source, holder, duration, reserved)
             if lease:
                 return lease, cursor
 
@@ -201,12 +201,12 @@ def log_failure(root, topic, cause):
         pass
 
 
-def refresh(store, key, adapter, duration=45, interval=60):
+def refresh(store, key, adapter, duration=45, interval=60, reserved=None):
     row = store.db.execute("SELECT spec FROM feeds WHERE id=?", (key,)).fetchone()
     github = json.loads(row["spec"]).get("host") == "github.com"
     if github and polling.limited(store.root):
         return
-    token = claim(store, key, duration)
+    token = claim(store, key, duration, reserved)
     if not token:
         return
     lease, cursor = token
@@ -363,25 +363,25 @@ def refresh(store, key, adapter, duration=45, interval=60):
         raise
 
 
-def scan(store, key, adapter, duration, interval):
+def scan(store, key, adapter, duration, interval, reserved=None):
     """Read the pages of one source. A new process for each page costs more than the read."""
     started = time.monotonic()
     left = duration
     # The parent kills the worker when the first lease ends. Keep half of it for the last page.
     while left >= duration / 2:
-        page = refresh(store, key, adapter, left, interval)
+        page = refresh(store, key, adapter, left, interval, reserved)
         # The worker wakes threads when it ends. New mail must not wait for the other pages.
         if not page or page.coverage != "scanning" or store.wake_targets:
             return
         left = duration - (time.monotonic() - started)
 
 
-def batch(store, key, adapter, duration, interval):
+def batch(store, key, adapter, duration, interval, reserved=None):
     """One project lease for the request. Fence each result against ordinary polls too."""
     if polling.limited(store.root):
         return
     holder = claims.identity()
-    lease = store.write(lambda tx: claims.acquire(tx, "batch", store.project, holder, duration))
+    lease = store.write(lambda tx: claims.acquire(tx, "batch", store.project, holder, duration, reserved))
     if not lease:
         return
     try:

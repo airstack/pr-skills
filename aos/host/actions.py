@@ -110,11 +110,11 @@ def warn_receipt(receipt, warnings):
                         "AOS records changes_requested · GitHub does not enforce it")
 
 
-def recover(store, adapter, op, policy):
+def recover(store, adapter, op, policy, reserved=None):
     """A bounded duty may only inspect a previously dispatched attempt."""
     holder = claims.identity()
     lease = store.write(
-        lambda tx: claims.acquire(tx, "inspect", op, holder, policy.lease)
+        lambda tx: claims.acquire(tx, "inspect", op, holder, policy.lease, reserved)
     )
     if not lease:
         return

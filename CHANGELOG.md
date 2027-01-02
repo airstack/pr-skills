@@ -3,7 +3,7 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
-## v0.10.43 — unreleased
+## v0.10.44 — unreleased
 
 No repository change is required. The skills did not change.
 
@@ -11,6 +11,18 @@ No repository change is required. The skills did not change.
   its reads. It still uses `gh` for a proxy, a custom API host or a Unix socket.
 - **A poll can use partial GitHub summaries.** When GitHub reports an error for one topic in a batch, AOS can still
   use the summaries of the other topics. It checks the affected topic through REST.
+
+## v0.10.43 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **Waits no longer start the same background job several times.** Each `aos inbox --wait` looks for due work and starts a
+  worker for it. The worker took its lease only after its start, so other waits started the same job meanwhile. On a project
+  with 12 waits, 8 of 10 workers found their job taken and ended at once. They used almost one processor core. A wait now
+  reserves the job before it starts the worker. If the worker dies, the reservation ends after at most 15 seconds. (#566)
+- **A long wait wakes other seats each time.** `aos inbox --wait` had one time budget for all its wakes. Some seconds after its
+  first wake, it dropped every later one. Other processes often sent the wake instead, so this was hard to see. Each
+  turn of a wait now has its own budget. (#568)
 
 ## v0.10.42 — 2027-01-02
 

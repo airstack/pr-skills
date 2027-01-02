@@ -2,12 +2,17 @@
 
 import json
 import os
+import sqlite3
+import threading
 import time
+from contextlib import closing
 from unittest.mock import Mock, patch
 
-from aos.core import router
-from aos.host import duties
-from aos.host.duties import Duties, SCAN_SECONDS
+from aos.core import claims, router
+from aos.core.store import Failure
+from aos.host import duties, poll
+from aos.host.cli import Host
+from aos.host.duties import Duties, RESERVE_SECONDS, RESERVE_WAIT, SCAN_SECONDS
 from tests.test_coordination import CoordinationCase
 
 RETIRED = 1500
@@ -50,6 +55,172 @@ class WaitCost(CoordinationCase):
             (key, json.dumps({"provider": "fake-github", "host": "example.invalid"}), topic, observed,
              "complete" if observed else "unknown"),
         )
+
+    def race(self, count):
+        """Let `count` waits with their own connections look for work at the same time. Return the started jobs."""
+        started, problems = [], []
+        gate = threading.Barrier(count)
+
+        def popen(command, **_):
+            started.append(json.loads(command[-1]))
+            return Mock(**{"poll.return_value": None, "pid": 1})
+
+        def run():
+            host = Host(self.host.layers)
+            try:
+                wait = Duties(host)
+                wait.helper = Mock(**{"poll.return_value": None})
+                wait.checkpoint_at = float("inf")
+                wait.threads_due = lambda **_: False
+                gate.wait(20)
+                for _ in range(4):
+                    wait.turn()
+            except BaseException as exc:
+                problems.append(exc)
+            finally:
+                host.close()
+
+        with patch("aos.host.duties.subprocess.Popen", popen):
+            waits = [threading.Thread(target=run) for _ in range(count)]
+            for wait in waits:
+                wait.start()
+            for wait in waits:
+                wait.join(60)
+        self.assertEqual(problems, [])
+        return started
+
+    def test_each_due_source_starts_one_worker(self):
+        self.feed("one", "pr:1", 1)
+        self.assertEqual([job["key"] for job in self.race(12)], ["one"])
+        # Its worker has not started yet. Other waits must take other work.
+        self.feed("two", "pr:2", 1)
+        self.feed("three", "pr:3", 1)
+        self.assertCountEqual([job["key"] for job in self.race(12)], ["two", "three"])
+
+    def test_worker_takes_over_its_reservation(self):
+        self.feed("one", "pr:1", 1)
+        job, = self.race(2)
+        store = self.host.store
+        self.assertIsNone(poll.claim(store, "one", 45))
+        self.assertIsNone(poll.claim(store, "one", 45, "reserved:other"))
+        lease, _ = poll.claim(store, "one", 45, job["reserved"])
+        self.assertGreater(lease.until, time.monotonic() + RESERVE_SECONDS)
+        # A second worker with the same token comes too late.
+        self.assertIsNone(poll.claim(store, "one", 45, job["reserved"]))
+
+    def test_dead_worker_frees_its_source_early(self):
+        self.feed("one", "pr:1", 1)
+        self.assertEqual(len(self.race(2)), 1)
+        until = self.db.execute("SELECT until FROM leases WHERE kind='poll' AND key='one'").fetchone()[0]
+        self.assertLessEqual(until, time.monotonic() + min(RESERVE_SECONDS, self.host.policy.lease))
+        self.assertEqual(self.race(2), [])
+        self.db.execute("UPDATE leases SET until=? WHERE kind='poll'", (time.monotonic(),))
+        self.assertEqual(len(self.race(2)), 1)
+
+    def test_batch_starts_one_worker(self):
+        now = time.time()
+        for number in range(3):
+            self.feed(f"s{number}", f"pr:{number}", 1)
+        with patch("aos.core.polling.BATCHABLE", "1"):
+            jobs = self.race(6)
+        self.assertEqual([job["batch"] for job in jobs], [True])
+        self.assertTrue(jobs[0]["reserved"])
+        self.assertLess(time.time() - now, 60)
+
+    def test_other_jobs_start_one_worker(self):
+        from aos.host import actions
+
+        self.db.execute("INSERT INTO actions(id,board,subject,action,provider,created,inspect_due) "
+                        "VALUES('op','main','pr:1','pr approve','fake-github',1,1)")
+        self.db.execute("INSERT INTO attempts(operation,number,generation,status,sender,intent,until,boot) "
+                        "VALUES('op',1,1,'uncertain','x','{}',0,'x')")
+        job, = self.race(6)
+        self.assertEqual((job["key"], job["inspection"]), ("op", "op"))
+        with patch.object(actions, "inspect") as inspect:
+            actions.recover(self.host.store, None, "op", self.host.policy)
+            inspect.assert_not_called()
+            actions.recover(self.host.store, None, "op", self.host.policy, job["reserved"])
+            inspect.assert_called_once()
+
+    def quiet(self):
+        wait = self.duties()
+        wait.helper = Mock(**{"poll.return_value": None})
+        wait.threads_due = lambda **_: False
+        return wait
+
+    def test_locked_database_ends_the_turn_soon(self):
+        for number in range(8):
+            self.feed(f"s{number}", f"pr:{number}", 1)
+        wait = self.quiet()
+        tries = []
+        original = wait.reserve
+
+        def lock_first(*args):
+            # The turn has done its own writes. Now another process keeps the database.
+            if not other.in_transaction:
+                other.execute("BEGIN IMMEDIATE")
+            tries.append(time.monotonic())
+            return original(*args)
+
+        with closing(sqlite3.connect(self.host.store.path, isolation_level=None)) as other:
+            with patch.object(wait, "reserve", lock_first):
+                wait.turn()
+            self.assertLess(time.monotonic() - tries[0], RESERVE_WAIT + 1)
+            self.assertEqual(len(tries), 1)
+            wait.launch.assert_not_called()
+            other.execute("ROLLBACK")
+        wait.turn()
+        wait.launch.assert_called_once()
+
+    def test_checkpoint_is_reserved_and_retried_soon(self):
+        wait, store = self.quiet(), self.host.store
+        seconds = self.host.layers["machine"]["checkpoint_seconds"]
+        with patch("aos.host.duties.checkpoint_due", return_value=True):
+            for outcome in (None, False):
+                wait.checkpoint_at = 0
+                with patch.object(wait, "reserve", return_value=outcome):
+                    wait.turn()
+                self.assertLess(wait.checkpoint_at - time.monotonic(), SCAN_SECONDS + 1)
+            wait.launch.assert_not_called()
+            wait.checkpoint_at = 0
+            wait.turn()
+            wait.launch.assert_called_once()
+            self.assertGreater(wait.checkpoint_at - time.monotonic(), seconds - 5)
+            with patch.object(store, "checkpoint") as run:
+                duties.checkpoint(store, store.project, seconds)
+                run.assert_not_called()
+                duties.checkpoint(store, store.project, seconds, wait.reserved[None])
+                run.assert_called_once()
+
+    def test_carrier_takes_over_its_reservation(self):
+        from aos.core import fallback
+
+        wait, store = self.quiet(), self.host.store
+        self.assertTrue(wait.reserve("fallback", "carry", store.project))
+        carrier = Mock(SECONDS=1)
+        with patch.object(fallback, "tidy") as tidy, patch.object(fallback, "outages", return_value=[]):
+            fallback.run(store, "hub", carrier, None, "auto")
+            tidy.assert_not_called()
+            fallback.run(store, "hub", carrier, None, "auto", wait.reserved["fallback"])
+            tidy.assert_called_once()
+
+    def test_late_worker_cannot_take_a_newer_reservation(self):
+        self.feed("one", "pr:1", 1)
+        old, = self.race(2)
+        self.db.execute("UPDATE leases SET until=? WHERE kind='poll'", (time.monotonic(),))
+        new, = self.race(2)
+        store = self.host.store
+        self.assertIsNone(poll.claim(store, "one", 45, old["reserved"]))
+        self.assertTrue(poll.claim(store, "one", 45, new["reserved"]))
+
+    def test_busy_database_keeps_the_job_and_the_wait(self):
+        self.feed("one", "pr:1", 1)
+        wait = self.quiet()
+        with patch.object(claims, "acquire", side_effect=Failure("STATE_BUSY")):
+            wait.turn()
+        wait.launch.assert_not_called()
+        wait.turn()
+        wait.launch.assert_called_once()
 
     def history(self):
         now = time.time()
