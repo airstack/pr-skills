@@ -584,6 +584,13 @@ RESOURCES = frozenset({
 
 
 UNCLEAR = 0
+# GitHub marks a PR as merged some seconds before its list for the commit shows the train as merged.
+SETTLE = 20
+
+
+def settling(merged_at):
+    """Seconds until GitHub's list for a commit shows what merged it. The limit covers a slow local clock."""
+    return max(0, min(SETTLE, (merged_at or 0) + SETTLE - time.time()))
 
 
 def containing(client, repo, number, head, target, merged_at):
@@ -858,8 +865,12 @@ class Github:
 
     def train(self, source, facts):
         """The topic of the PR whose merge brought this head in, or ""."""
-        number = containing(self.client, source.repo, int(source.number), facts["head"],
-                            facts["target"], facts["merged_at"])
+        query = (source.repo, int(source.number), facts["head"], facts["target"], facts["merged_at"])
+        number = containing(self.client, *query)
+        # A late list can also show another PR with this head before it shows the train.
+        if not number and (wait := settling(facts["merged_at"])):
+            time.sleep(wait)
+            number = containing(self.client, *query)
         return source.topic.removesuffix(str(source.number)) + str(number) if number else ""
 
     def summaries(self, sources):
@@ -1541,6 +1552,8 @@ class Github:
                         return unknown
                     train = containing(client, a["repo"], int(number), head, row["base"]["ref"],
                                        timestamp(row["merged_at"]))
+                    if train is None and settling(timestamp(row["merged_at"])):
+                        return Outcome("uncertain", "Merged seconds ago. GitHub may not show yet which PR merged this head")
                     if train == UNCLEAR:
                         return Outcome("uncertain", "GitHub does not show clearly which PR merged this head")
                     if train:
