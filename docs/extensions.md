@@ -77,6 +77,7 @@ The factory returns an object with:
 | `hint(thread)`, `reason(availability)` | Text for the supervisor |
 | `available(*, wake)` | Optional. Return `False` when the provider cannot run here. No network. |
 | `for_wake(deadline)` | Optional. Return one fixed route for check, send and verification. |
+| `extend(deadline)` | Optional, on that route. Move its limit, because the reservation before the send took time. |
 
 `send` raises `ValueError` for a certain refusal, `aos.sdk.WakeBudgetExpired` if time ran out before it sent anything,
 and `aos.sdk.SendUncertain` if the message may have arrived. AOS counts a wake as delivered only when the thread's
