@@ -35,4 +35,5 @@ In these pages, `aos` means the checkout launcher `.aos/aos`.
 | [Development](DEVELOPMENT.md) | Test, review and release this repository. |
 | [Architecture](architecture.md) | Learn the package layout, the commit path and the delivery rules. |
 | [Spec: one fleet on several machines](specs/aos-serve.md) | Read the design and the guarantees of a hub and its spokes. |
+| [Proposal: one background worker for all waits](specs/aos-serve-duties.md) | Read how `aos serve` could reduce CPU use. It is not built. |
 | [Extensions](extensions.md) | Add a command, a harness integration or an adapter. |

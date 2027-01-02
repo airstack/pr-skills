@@ -1,6 +1,27 @@
 # Spec: one background worker for all waits
 
-Status: proposed. It extends [`aos serve`](aos-serve.md).
+Status: proposed, not planned now. It is a starting point, and the [open points](#open-points) come before a build.
+[Issue #573](https://github.com/airstack/pr-skills/issues/573) says what restarts the work. It extends [`aos serve`](aos-serve.md).
+
+## Open points
+
+Two reviews found that the text below is not ready. It still has the first version of these parts.
+
+| Part | What to solve |
+|---|---|
+| Fresh owner file | It proves that a turn ended, not that work was done. Hung jobs, full slots, a failed start or a repeated error must end the ownership. |
+| Clock | A file time can lie after a clock change. Use the boot ID and a monotonic time. Bound `counter_ms`, or the takeover can need more than 15 s. |
+| Job slots | One runner with two slots replaces many waits with two each. It needs about six slots, with a limit for polls. |
+| Wakes | They run inside a turn and can take longer than the owner limit. Run them as a job. |
+| Account and environment | A token that exists can still fail. T3 needs `T3CODE_HOME` and `t3` in `PATH`. Check `gh` and T3 before ownership, and report a lost login before a shared backoff. |
+| `sync` helper | A stopped helper blocks the runner. Check its lease again, as other waits do today. |
+| Hung or old runner | The server must kill it. A runner that ends releases its lock before it waits for its jobs. |
+| Switch | Older releases refuse an unknown machine setting. Put it in `serve/<series>/settings.json`. |
+| Fork parent | The process that starts a job must also stop and reap it. First measure a runner with the present way to start jobs, then the fork server in `aos/host/processes.py`. |
+| Start locks and the release lock | Jobs inherit them today. "Close all files" would drop them. |
+| Logs | Job records need the log context of a command. The runner needs its own. |
+| Cost targets | Say whether `gh` and log processes count. |
+| Tests | Make the times and the clock parameters, so that each test ends in a few seconds. |
 
 ## Goal
 
@@ -20,8 +41,22 @@ With `aos serve` enabled, one **runner** for each project does this work. The wa
 | CPU of a fork from a process that has them loaded | 2 ms |
 | Real memory (PSS) of one wait and its log process | About 16 MB + 8 MB |
 
-The repeated starts are a fault of their own. They get a separate fix in `Duties`, which must come first. That fix also helps
-machines without a server.
+### What changed since then
+
+Two fixes removed most of this cost, also on machines without a server. In v0.10.43 a wait reserves a job before it starts
+the worker. Since v0.10.44 a poll job reads GitHub over one direct connection and no longer starts `gh` for each request.
+Mean of six samples of 50 s on the same project:
+
+| Share of one core | v0.10.43 | v0.10.44 |
+|---|---|---|
+| `gh` started by poll jobs | 0.67 | 0.02 |
+| Python of the jobs | 0.20 | 0.23 |
+| Waits | 0.11 | 0.10 |
+| Commands | 0.20 | 0.26 |
+| All AOS processes | 1.21 | 0.70 |
+
+This design could save an estimated 0.15 to 0.2 of a core of the rest. It adds up to 45 MB of memory for each project. That is
+not enough for its parts at the present number of agents.
 
 ### Rules
 
@@ -152,7 +187,7 @@ Targets. The PR reports values before and after, with 12 waits and 130 active so
 | Wait with a fresh owner | At most 0.5 % of one CPU |
 | Runner and fork parent, without jobs | At most 2 % of one CPU and 45 MB PSS for each project |
 | Start of a job | At most 15 ms of CPU before its own work |
-| All background work | At most half of the CPU that remains after the fix of repeated starts |
+| All background work | At most half of its CPU on v0.10.44 |
 | Local command without a server | One `stat`. No new import. |
 
 If the last but one target is missed, the change is not worth its parts, and we do not merge it.
@@ -174,8 +209,8 @@ All offline, with temporary homes.
 
 ## Rollout
 
-1. Release the fix of the repeated starts. Measure Airship.
-2. Release this. The machine setting `runner` is `false` by default. Turn it on for Airship and measure for one day.
+1. Measure again. The fix of the repeated starts is in v0.10.43.
+2. Release this. The runner is off by default. Turn it on for Airship and measure for one day.
 3. Make it the default. Keep the setting.
 
 ## Alternatives that we did not choose
