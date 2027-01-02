@@ -10,7 +10,7 @@ No repository change is required. The skills did not change.
 - **Waits no longer start the same background job several times.** Each `aos inbox --wait` looks for due work and starts a
   worker for it. The worker took its lease only after its start, so other waits started the same job meanwhile. On a project
   with 12 waits, 8 of 10 workers found their job taken and ended at once. They used almost one processor core. A wait now
-  reserves the job before it starts the worker. If the worker dies, the reservation ends after at most 15 seconds. (#565)
+  reserves the job before it starts the worker. If the worker dies, the reservation ends after at most 15 seconds. (#566)
 
 ## v0.10.42 — 2027-01-02
 
