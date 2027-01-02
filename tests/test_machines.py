@@ -571,7 +571,8 @@ class RemoteSeats(CoordinationCase):
 
         def rows(name):
             return [dict(provider=name, project="", thread=f"{name}{i}", seat=f"{name}{i}", unobserved=0, claimed=0,
-                         instance=None, availability=None, active_run=None, settled_at=None, archived=None, delay=None, pending=0, restriction=None) for i in range(5)]
+                         instance=None, availability=None, active_run=None, settled_at=None, archived=None, wake_error=None, delay=None,
+                         pending=0, restriction=None) for i in range(5)]
 
         batch = [row for pair in zip(rows("t3@devops3"), rows("t3")) for row in pair]
         harness = unittest.mock.Mock(**{"for_provider.side_effect": Adapter})
