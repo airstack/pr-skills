@@ -3,6 +3,15 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.45 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **Comments on a finished PR or issue leave the inbox after you saw them.** One hour after the end, only acknowledged
+  comments left the inbox. Agents rarely acknowledge them, so a busy lead again had more than 170 items. Now a comment from
+  before the end also leaves the inbox when the inbox showed it more than one hour ago. A comment that the inbox
+  has not shown stays. (#570)
+
 ## v0.10.44 — 2027-01-02
 
 No repository change is required. The skills did not change.

@@ -306,6 +306,46 @@ class EarlierComments(unittest.TestCase):
         self.assertNotIn("Unread", text)
         self.assertNotIn("Named", text)
 
+    def test_shown_comments_of_an_ended_topic_leave_the_inbox(self):
+        self.client.save([])
+        self.own()
+        self.scan()
+        now = time.time()
+        self.client.save([self.row(7, created=-9, body="Before")])
+        self.scan()
+        self.call("inbox")
+        self.client.save([self.row(7, created=-9, body="Before"), self.row(8, created=-8, body="Unseen"),
+                          self.row(9, created=-2, body="Late")])
+        self.scan()
+        titles = lambda: [r[0] for r in self.db.execute(
+            """SELECT p.title FROM obligations o JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
+               WHERE o.closed IS NULL ORDER BY p.title""")]
+        self.end_questions(now + 9000)
+        self.assertEqual(titles(), ["Before", "Late", "Unseen"])  # The issue is open.
+        self.end_topic(now - 5)
+        offer = self.enterContext(patch.object(self.host.store.history, "offer"))
+        counter = lambda: self.db.execute("SELECT counter FROM seats WHERE id=?", (self.seat,)).fetchone()[0]
+        before = counter()
+        self.end_questions(now + 3700)
+        self.assertEqual(titles(), ["Late", "Unseen"])
+        self.assertEqual(self.questions(), ["Late"])
+        self.assertEqual(counter(), before + 1)
+        closed, = [e for call in offer.call_args_list for e in call.args[0] if e["type"] == "inbox.closed"]
+        self.assertEqual((closed["seat_id"], closed["data"]["reason"]), (self.seat, "released"))
+        # The first view gives the seat an hour. A view after its last activity does not count.
+        self.call("inbox")
+        shown = "(SELECT subject FROM mail WHERE title='Unseen')"
+        self.db.execute(f"UPDATE obligations SET shown_at=? WHERE subject={shown}", (now + 3700,))
+        self.db.execute("UPDATE seats SET last_seen=?", (now + 3800,))
+        self.end_questions(now + 3900)
+        self.assertEqual(titles(), ["Late", "Unseen"])
+        self.db.execute("UPDATE seats SET last_seen=?", (now + 3600,))
+        self.end_questions(now + 9000)
+        self.assertEqual(titles(), ["Late", "Unseen"])
+        self.db.execute("UPDATE seats SET last_seen=?", (now + 3800,))
+        self.end_questions(now + 9000)
+        self.assertEqual(titles(), ["Late"])
+
     def test_questions_are_found_outside_the_write_and_checked_again_inside(self):
         self.client.save([])
         self.own()
