@@ -421,6 +421,38 @@ def parked(db, row, owner="owner", *, cache=None):
     return f"parked · waits for {waits[0][1]}"
 
 
+# A supervisor that acknowledged a dormant alert knows about the seat for this long.
+ALERT_REPEAT = 7200
+
+
+def acknowledged(store, row, now):
+    """The current supervisor saw this alert, and the seat has the same work since then.
+
+    The run must have ended normally and the seat must hold a claim. New work, a failed
+    run, a failed wake or another supervisor gets a new alert at once.
+    """
+    db, seat = store.db, row["id"]
+    if row["availability"] != "dormant" or row["wake_error"] or not db.execute(
+        """SELECT 1 FROM threads t JOIN assignments a ON a.claimant=t.seat AND a.status='claimed'
+           WHERE t.seat=? AND t.status IN ('completed','idle') LIMIT 1""", (seat,)
+    ).fetchone():
+        return False
+    parent = seats.supervisor(store, seat)
+    alias = db.execute("SELECT alias FROM seats WHERE id=?", (seat,)).fetchone()[0]
+    # Start at recent closures: the supervisor's whole inbox can be long.
+    return parent is not None and db.execute(
+        """SELECT 1 FROM obligations o INDEXED BY obligation_history
+           CROSS JOIN mail m ON m.subject=o.subject AND m.rev=o.rev
+           WHERE o.closed_at>? AND o.closed='ack' AND o.seat=? AND m.author='system' AND m.kind='notice'
+             AND instr(m.title,?)=1
+             AND NOT EXISTS(SELECT 1 FROM assignments a WHERE a.claimant=? AND a.status='claimed' AND a.updated>m.created)
+             AND NOT EXISTS(SELECT 1 FROM obligations q WHERE q.seat=? AND q.closed IS NULL
+                            AND q.needs_response AND q.opened>m.created)
+           LIMIT 1""",
+        (now - ALERT_REPEAT, parent, seats.alert_prefix(alias, True) + "dormant", seat, seat),
+    ).fetchone() is not None
+
+
 def defer_dormant(store, row, grace, *, write=False, cache=None):
     seat = row["id"]
     if parked(store.db, row, store.routing.park_owner, cache=cache):
@@ -434,11 +466,13 @@ def defer_dormant(store, row, grace, *, write=False, cache=None):
         return True
     # An older claim may already be overdue when its dependency clears.
     # Give the wake a listener grace period, even if T3 settles immediately.
-    return row["availability"] == "dormant" and not row["wake_error"] and store.db.execute(
+    if row["availability"] == "dormant" and not row["wake_error"] and store.db.execute(
         """SELECT 1 FROM current_obligations o JOIN obligation_reasons r ON r.event=o.event
            WHERE o.seat=? AND o.closed IS NULL AND o.shown_at IS NULL AND o.opened>?
            AND r.reason IN ('follow-ended','pr-result') LIMIT 1""", (row["id"], time.time() - grace)
-    ).fetchone() is not None
+    ).fetchone() is not None:
+        return True
+    return acknowledged(store, row, time.time())
 
 
 def describe(row, grace, machine, *, show_thread=True, parking=None, compact=False):

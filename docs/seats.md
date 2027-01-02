@@ -116,6 +116,10 @@ When a receipt says AOS will wake an idle thread, the message can trigger that w
 
 A `STRANDED` line means that a seat has open work but cannot react. Wake its thread or reassign the work.
 
+`aos ack` of a `STRANDED … dormant` line also stops its repetition for two hours. AOS repeats it earlier if the seat gets a
+new assignment or question, its last turn failed, a wake failed, or the seat has a new supervisor. After two hours AOS
+sends the line again if the seat still has open work and is idle.
+
 ## Retire
 
 **Automatic.** AOS retires an idle seat when its thread settles (never while it is unsettled), or when its process has exited and the
