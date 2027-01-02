@@ -188,7 +188,7 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
         waits.supervise(tx, seat, grace)
     elif absent:
         # No other wake follows. Tell the supervisor, also if the seat retired by itself with open mail.
-        waits.stranded(tx, current)
+        waits.stranded(tx, current, lost=True)
     elif availability == "dormant" and not current["retired"]:
         if not waits.retire_idle(tx, seat, time.time()):
             waits.stranded(tx, current)

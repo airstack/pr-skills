@@ -3,6 +3,16 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.48 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **An acknowledged `STRANDED … dormant` alert does not repeat for two hours.** An idle owner that AOS can wake caused the same
+  alert after each of its turns, although its supervisor had just acknowledged it. Each alert started a turn of the
+  supervisor. AOS repeats the alert at once if the seat gets a new assignment or question, its last turn failed, a wake
+  failed, or the seat has a new supervisor. When the two hours end, AOS sends it again if the seat took a turn
+  since the first alert and is idle with open work. (#578)
+
 ## v0.10.47 — 2027-01-02
 
 No repository change is required. The guide text about several seats is in the new skills.

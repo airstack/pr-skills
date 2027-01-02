@@ -607,6 +607,95 @@ class Reach(CoordinationCase):
         self.check_dormant()
         self.assertEqual(self.row("SELECT count(*) FROM mail WHERE title LIKE 'STRANDED %'")[0], 2)
 
+    def stall_again(self):
+        """The seat takes a turn and goes idle with the same open work."""
+        self.run_as("b", "inbox")
+        self.check_dormant_count()
+        return self.row("SELECT count(*) FROM mail WHERE title LIKE 'STRANDED %'")[0]
+
+    def check_dormant_count(self):
+        for _ in range(2):
+            self.age()
+            self.sample()
+            waits.duties(self.host.store, 120)
+
+    def acknowledge_alert(self):
+        number = self.row("""SELECT g.number FROM mail m JOIN messages g ON g.id=m.subject
+                             WHERE m.title LIKE 'STRANDED %' ORDER BY m.created DESC LIMIT 1""")[0]
+        self.run_as("a", "inbox")
+        self.run_as("a", "ack", f"m{number}")
+        self.assertEqual(self.row("""SELECT o.closed FROM obligations o JOIN messages g ON g.id=o.subject
+                                     WHERE g.number=?""", number)[0], "ack")
+
+    def test_acknowledged_dormant_alert_waits_before_it_repeats(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertEqual(self.stall_again(), 1)
+        self.assertEqual(self.stall_again(), 1)
+        self.assertIsNone(self.token("b").check(self.db)["deaf_since"])
+        # The alert is late, not lost. No turn of the seat is necessary.
+        self.db.execute("UPDATE obligations SET closed_at=closed_at-? WHERE closed='ack'", (waits.ALERT_REPEAT,))
+        self.check_dormant()
+        self.assertEqual(self.row("SELECT count(*) FROM mail WHERE title LIKE 'STRANDED %'")[0], 2)
+
+    def quiet(self):
+        row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
+        return waits.acknowledged(self.host.store, row, time.time())
+
+    def test_acknowledged_alert_repeats_at_once_after_new_work(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertEqual(self.stall_again(), 1)
+        self.db.execute("UPDATE assignments SET updated=? WHERE claimant=?", (time.time(), self.seat))
+        self.assertEqual(self.stall_again(), 2)
+
+    def test_acknowledged_alert_repeats_at_once_for_a_new_supervisor(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.run_as("c", "seat", "start", "coordinator")
+        self.db.execute("UPDATE seats SET parent=? WHERE id=?", (self.token("c").seat, self.seat))
+        self.assertEqual(self.stall_again(), 2)
+
+    def test_acknowledged_alert_does_not_hide_a_new_question(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertTrue(self.quiet())
+        self.run_as("a", "inbox", "ask", self.target, "Is it ready?")
+        self.run_as("b", "inbox")
+        self.db.execute("UPDATE threads SET availability='dormant',status='completed',wake_error=NULL")
+        self.assertFalse(self.quiet())
+        self.db.execute("UPDATE obligations SET closed='acted' WHERE needs_response")
+        self.assertTrue(self.quiet())
+
+    def test_acknowledged_alert_does_not_hide_a_failed_run_or_wake(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertEqual(self.stall_again(), 1)
+        self.assertTrue(self.quiet())
+        self.db.execute("UPDATE threads SET status='failed'")
+        self.assertFalse(self.quiet())
+        self.db.execute("UPDATE threads SET status='completed',wake_error='lost'")
+        self.assertFalse(self.quiet())
+
+    def test_acknowledged_seat_does_not_block_the_check_of_other_seats(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertEqual(self.stall_again(), 1)
+        other = self.run_as("a", "board", "assign", "issue:8", "--role", "owner").split()[2]
+        self.run_as("c", "seat", "start", "owner", "--assignment", other)
+        self.db.execute("DELETE FROM threads WHERE seat=?", (self.token("c").seat,))
+        self.db.execute("UPDATE seats SET last_seen=1 WHERE role='owner'")
+        for _ in range(3):
+            waits.duties(self.host.store, 120)
+        self.assertIsNotNone(self.token("c").check(self.db)["deaf_since"])
+        self.assertIsNone(self.token("b").check(self.db)["deaf_since"])
+
     def test_supervisor_completes_last_claim(self):
         self.start(hold=True)
         self.check_dormant()
@@ -2488,6 +2577,39 @@ class Reach(CoordinationCase):
         self.assertIn(f"STRANDED {self.target} · dormant", alerts)
         os.environ["TEST_MODE"] = "settled"
         self.assertIn("woke", self.run_as("a", "inbox", "ask", self.target, "new mail"))
+
+    def test_09_lost_wake_alerts_in_spite_of_an_acknowledged_alert(self):
+        self.start(hold=True)
+        self.check_dormant()
+        self.acknowledge_alert()
+        self.assertEqual(self.stall_again(), 1)
+        self.assertTrue(self.quiet())
+        self.lose_wake()
+        self.expire_hold()
+        self.db.execute("UPDATE obligations SET needs_response=0,opened=opened-600 WHERE seat=?", (self.seat,))
+        os.environ["TEST_MODE"] = "fail-send"
+        with patch.dict(self.layers["runtime"], wake_verify_seconds=0.12):
+            self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)
+        self.expire_hold()
+        self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertTrue(self.quiet())  # Only the proof of the loss gives this alert.
+        self.assertIn(f"STRANDED {self.target} · dormant", self.run_as("a", "inbox"))
+
+    def test_09_lost_wake_skips_the_listener_grace(self):
+        self.start(hold=True)
+        self.sample()
+        self.run_as("a", "inbox", "send", self.target, "result")
+        now = time.time()
+        self.db.execute("UPDATE obligations SET opened=?,shown_at=NULL WHERE seat=?", (now, self.seat))
+        self.db.execute("UPDATE obligation_reasons SET reason='pr-result'")
+        self.db.execute("UPDATE threads SET availability='dormant',status='completed',wake_error=NULL")
+        row = self.row("SELECT * FROM presence WHERE id=?", self.seat)
+        with patch.object(waits, "unread", lambda *a, **k: None), patch.object(waits, "pending_news", lambda *a: None):
+            self.assertTrue(waits.defer_dormant(self.host.store, row, 600))
+            self.assertFalse(waits.defer_dormant(self.host.store, row, 600, lost=True))
 
     def test_09_lost_wake_reaches_the_seat_on_the_second_try(self):
         self.start()
