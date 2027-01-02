@@ -39,6 +39,7 @@ class Worker:
         self.call = call
         self.context = call.get("context") if age > 30 else None
         self.answer = None
+        self.partial = False  # A command that saved only some of its messages.
         self.cancelled = False
         fields = call["instance"].copy()
         fields.update(machine=machine["id"], remote=True, thread_provider="", wake_hint="")
@@ -129,7 +130,8 @@ class Worker:
         def warn(tx):
             seat = self.context["seat"]
             if tx.db.execute("SELECT 1 FROM seats WHERE id=?", (seat,)).fetchone():
-                mail.notice(tx, seats.supervisor(tx, seat), self.label()+" refused · agent process ended")
+                mail.notice(tx, seats.supervisor(tx, seat), self.label()+(
+                    " partly sent" if self.partial else " refused")+" · agent process ended")
 
         try:
             store.write(warn)
@@ -188,7 +190,8 @@ def run():
     if worker.cancelled and status:
         return
     ledger.finish(ident, dict(exit=status, out=pack(sys.stdout.buffer.getvalue()),
-                              err=pack(sys.stderr.buffer.getvalue()), context=worker.answer))
+                              err=pack(sys.stderr.buffer.getvalue()), context=worker.answer,
+                              **(dict(partial=True) if worker.partial else {})))
 
 
 if __name__ == "__main__":

@@ -413,8 +413,8 @@ def prepare_many(path, opts, request, snapshot, layers, seat):
     retired = tuple(alias for alias, (_, gone) in known.items() if gone)
     if not posts:
         raise many.nothing(f"all {len(retired)} seats are retired")
-    options = tuple(x for name in ("body_file", "local", "verbose") if (value := getattr(opts, name))
-                    for x in (("--body-file", value) if name == "body_file" else ("--" + name,)))
+    options = (*((f"--body-file={opts.body_file}",) if opts.body_file else ()),
+               *("--" + name for name in ("local", "verbose") if getattr(opts, name)))
     return replace(request, many=many.Many(tuple(posts), retired, path.split()[1], opts.title, options, opts.verbose))
 
 

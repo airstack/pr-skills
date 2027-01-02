@@ -6,6 +6,7 @@ import json
 import re
 import shlex
 
+import aos
 from aos.core import content, plans
 from aos.core.store import Failure, Store, uid
 
@@ -26,8 +27,7 @@ class Many:
     def again(self, aliases):
         """A command for the shell that reaches only these seats."""
         dash = ("--",) if self.title.startswith("-") else ()
-        line = shlex.join(("aos", "inbox", self.verb, *self.options, *dash, *aliases, self.title))
-        return line + (" · give the same text on stdin again" if "-" in self.options else "")
+        return shlex.join(("aos", "inbox", self.verb, *self.options, *dash, *aliases, self.title))
 
 
 @dataclass
@@ -49,7 +49,7 @@ def subjects(count):
 
 
 def save(store, write, posts):
-    rows, skipped = [], []
+    rows, skipped, last = [], [], []
     keys = subjects(len(posts))
     with store.command(), ExitStack() as stack:
         staged = []
@@ -61,6 +61,7 @@ def save(store, write, posts):
             # A repeated write starts again.
             rows.clear()
             skipped.clear()
+            last[:] = [tx]
             for seat, alias, plan in staged:
                 if tx.db.execute("SELECT retired FROM seats WHERE id=?", (seat,)).fetchone()[0] is not None:
                     skipped.append(alias)
@@ -78,6 +79,14 @@ def save(store, write, posts):
                 if not check.db.execute("SELECT 1 FROM messages WHERE id IN (SELECT value FROM json_each(?))",
                                         (json.dumps(keys),)).fetchone():
                     raise
+            # The store did not see this commit, so it did not pass on the wakes.
+            store.wake_targets.update(last[0].wake_targets)
+            store.told.update(last[0].told)
+        for _, alias, plan in staged:
+            if alias in skipped:
+                # No message refers to this text. The lock of its file is still ours.
+                for file in plan.publication.files:
+                    (store.root / file.name).unlink(missing_ok=True)
     return rows, skipped
 
 
@@ -127,7 +136,8 @@ def wakes(out, texts, quiet):
 
 
 def later(out):
-    return [row["seat"] for row in out.rows if row["wake"].startswith(BUDGET)]
+    """Seats that got no wake, for lack of time or because the database was busy."""
+    return [row["seat"] for row in out.rows if row["wake"].startswith((BUDGET, "wake state unavailable"))]
 
 
 def continued(out, aliases, started):
@@ -171,12 +181,16 @@ def receipt(many, out, extra=()):
     lines += extra
     if out.unsent:
         lines.append("not sent " + ", ".join(out.unsent))
+        if "--body-file=-" in many.options:
+            lines.append("The command below reads the text from stdin. Give the same text again.")
     return "\n".join(lines)
 
 
 def result(many, out, extra, structured):
     data = dict(saved=out.rows, skipped=out.retired, unsent=out.unsent, notes=list(extra))
     if out.failure:
+        if aos.remote:
+            aos.remote.partial = True
         raise Failure(out.failure.code, message=receipt(many, out, extra), next=many.again(out.unsent),
                       **(data if structured else {}))
     return data if structured else receipt(many, out, extra)

@@ -448,7 +448,8 @@ def reserve(tx, expected, sender, grace, seconds):
         return row, count, lease
 
 
-def before_send(tx, lease, row, grace, *, unsettled=False, run=None):
+def before_send(tx, lease, row, grace, *, unsettled=False, run=None, latest=float("inf")):
+    """Reserve the attempt. None means that the time to verify it is no longer enough."""
     try:
         lease.check(tx.db)
     except Failure:
@@ -461,6 +462,9 @@ def before_send(tx, lease, row, grace, *, unsettled=False, run=None):
         return False
     if unsettled and not waits.unattended(current, grace, tx.machine_id):
         return False
+    if time.monotonic() > latest:
+        # This write can wait for the database. Nothing is marked, so a later wake can try again.
+        return
     save_run(tx, lease, row, run)
     mark_attempt(tx, row)
     return True
@@ -554,10 +558,15 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
     try:
         if runtime["wake"] == "off":
             raise ValueError("wake off")
-        state, text = adapter.wake(thread, alias, count, min(deadline, lease.until),
-                                   runtime["wake_verify_seconds"],
-                                   lambda unsettled=False, run=None: store.write(
-                                       lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled, run=run)))
+        end, seconds = min(deadline, lease.until), runtime["wake_verify_seconds"]
+
+        def gate(unsettled=False, run=None):
+            allowed = store.write(lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled, run=run,
+                                                         latest=end - seconds))
+            if allowed is None:
+                raise TimeoutError("wake budget")
+            return allowed
+        state, text = adapter.wake(thread, alias, count, end, seconds, gate)
         verified = text is not None
         if not verified:
             text = skipped(adapter, row, state["availability"], machine)

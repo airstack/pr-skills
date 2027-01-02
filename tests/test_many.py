@@ -123,6 +123,9 @@ class Many(CoordinationCase):
             receipt = self.run_as("a", "inbox", "send", *crew, TEXT)
         self.assertIn(f"skipped {crew[2]} · retired", receipt)
         self.assertEqual(self.mail(), crew[:2])
+        known = {r[0] for r in self.db.execute("SELECT name FROM files")}
+        bodies = self.host.store.root / "messages/bodies"
+        self.assertEqual([x.name for x in bodies.iterdir() if "messages/bodies/" + x.name not in known], [])
 
     def test_mentions_add_no_copies(self):
         crew = self.crew(3)
@@ -217,13 +220,66 @@ class Many(CoordinationCase):
                 services.events((("seat", "@owner-99"),))
 
     def test_repeat_command_keeps_the_options(self):
-        batch = many.Many((), (), "ask", "-x y", ("--body-file", "a b.md", "--local"))
+        batch = many.Many((), (), "ask", "-x y", ("--body-file=-a b.md", "--local"))
         words = shlex.split(batch.again(["@o-1", "@o-2"]))
         self.assertEqual(words[:3], ["aos", "inbox", "ask"])
         opts = coordination.parse("inbox ask", words[3:]).prepare.args[1]
         self.assertEqual((opts.addresses, opts.title, opts.body_file, opts.local),
-                         (("@o-1", "@o-2"), "-x y", "a b.md", True))
-        self.assertIn("give the same text on stdin again", many.Many((), (), "send", "x", ("--body-file", "-")).again(["@o-1"]))
+                         (("@o-1", "@o-2"), "-x y", "-a b.md", True))
+
+    def test_repeat_command_for_stdin_is_valid(self):
+        crew = self.crew(10)
+        original, count = many.save, []
+
+        def fail(*args):
+            count.append(1)
+            if len(count) == 2:
+                raise Failure("STATE_BUSY")
+            return original(*args)
+        text = lambda: patch.object(coordination.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"long text")))
+        with text(), patch.object(many, "save", fail):
+            error = self.refuse("send", *crew, TEXT, "--body-file", "-", code="STATE_BUSY")
+        self.assertIn("Give the same text again", error.details["message"])
+        with text():
+            self.run_as("a", *shlex.split(error.details["next"])[1:])
+        self.assertEqual(self.mail(), crew)
+
+    def test_commit_without_an_answer_still_wakes(self):
+        crew = self.crew(3, threads=True)
+        store = self.host.store
+        write = store.write
+        lost = []
+
+        def unknown(handler, **options):
+            result = write(handler, **options)
+            if self.mail() and not lost:
+                lost.append(1)
+                store.wake_targets.clear()
+                store.told.clear()
+                raise Failure("STORAGE", unknown=True)
+            return result
+        with patch.object(store, "write", unknown):
+            receipt = self.run_as("a", "inbox", "send", *crew, TEXT)
+        self.assertTrue(lost)
+        self.assertTrue(receipt.startswith("3 saved"), receipt)
+        sent = [json.loads(x)[1] for x in self.log.read_text().splitlines() if json.loads(x)[0] == "send"]
+        self.assertEqual(len(sent) + sum(map(len, self.jobs)), 3)
+
+    def test_slow_reservation_sends_nothing_and_marks_no_attempt(self):
+        crew = self.crew(1, threads=True)
+        clock, late = time.monotonic, [0]
+        self.enterContext(patch("aos.host.reach.time.monotonic", lambda: clock() + late[0]))
+        original = reach.before_send
+
+        def slow(*args, **options):
+            late[0] = 6  # The write had to wait for the database.
+            return original(*args, **options)
+        with patch.object(reach, "before_send", slow):
+            receipt = self.run_as("a", "inbox", "send", crew[0], TEXT)
+        self.assertIn("not woken · wake budget", receipt)
+        self.assertFalse(any('"send"' in x for x in self.log.read_text().splitlines()))
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertIsNone(self.row("SELECT 1 FROM leases WHERE kind IN ('wake-through','wake-run')"))
 
     def test_seats_without_time_go_to_one_job(self):
         crew = self.crew(4, threads=True)
