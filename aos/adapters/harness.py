@@ -162,7 +162,7 @@ class Harness:
     def observe(self, thread, timeout=4):
         return self.threads.observe(thread, timeout)
 
-    def wake(self, thread, alias, count, deadline, seconds, before_send=lambda *, unsettled=False: not unsettled):
+    def wake(self, thread, alias, count, deadline, seconds, before_send=lambda *, unsettled=False, run=None: not unsettled):
         def remaining():
             left = deadline - time.monotonic()
             if left <= 0:
@@ -177,7 +177,7 @@ class Harness:
             return before, None
         previous = before.get("latest_run")
         message = f"AOS: {alias} has {count} pending inbox items. Run `aos inbox`."
-        allowed = before_send(unsettled=True) if unsettled else before_send()
+        allowed = before_send(unsettled=True, run=previous) if unsettled else before_send(run=previous)
         if unsettled and not allowed:
             return before, None
         if not allowed:

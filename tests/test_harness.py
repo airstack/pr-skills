@@ -124,7 +124,7 @@ class Wake(unittest.TestCase):
         self.provider.observe.side_effect = [self.before, self.after]
         self.deadline = time.monotonic() + 10
 
-    def wake(self, gate=lambda: True, seconds=1):
+    def wake(self, gate=lambda **_: True, seconds=1):
         return self.harness.wake("target", "owner", 3, self.deadline, seconds, gate)
 
     def test_pinned_route_and_dispatch_order(self):
@@ -137,6 +137,7 @@ class Wake(unittest.TestCase):
         self.assertEqual([call[0] for call in route.mock_calls], ["observe", "gate", "send", "observe"])
         self.assertEqual(route.observe.call_args_list[0].args, ("target", 4))
         self.assertLessEqual(route.observe.call_args.args[1], 1)
+        route.gate.assert_called_once_with(run="old")
         route.send.assert_called_once_with("target", "AOS: owner has 3 pending inbox items. Run `aos inbox`.",
                                            5, alias="owner")
 

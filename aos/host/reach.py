@@ -1,6 +1,7 @@
 """Detached project observations and synchronous, post-commit wake attempts."""
 
 from collections import Counter
+import json
 import time
 
 from aos.sdk import WakeNotReserved, WakeUncertain
@@ -15,6 +16,8 @@ LIST_TIMEOUT = 20
 LIST_RETRY = 600
 BATCH_SECONDS = 45
 ALERT = {"waiting", "archived", "missing"}
+ARRIVAL = 120  # Seconds after the hold in which a slow provider could still deliver the message.
+WAKE_TRIES = 2  # For the same unread item.
 # Nothing wakes or supervises a seat without a role. Its thread is read only so that the seat can
 # retire, which an open follow prevents.
 # The poll time comes first, so that a thread of a project that is not due costs no further reads.
@@ -110,6 +113,30 @@ def recover(tx, seat):
         uncertain(tx, seat, *hold)
 
 
+def settle_absent(tx, seat, run, sampled):
+    """End an uncertain wake if a later read proves that the message did not arrive.
+
+    A message unsettles the thread and starts a run. The caller saw a settled thread. The same latest
+    run as before the send is the proof. Without it the hold stays.
+    """
+    saved = tx.db.execute(
+        """SELECT l.holder,l.boot,l.until FROM threads t JOIN leases l ON l.kind='wake-run' AND l.key=t.seat
+           WHERE t.seat=? AND t.wake_error='uncertain' AND l.boot=t.wake_boot AND l.until=t.wake_until""",
+        (seat,)).fetchone()
+    if not run or not saved or sampled[0] == saved["boot"] and sampled[1] < saved["until"] + ARRIVAL:
+        return
+    previous, before, through, tries = json.loads(saved["holder"])
+    if run != previous:
+        return
+    tx.db.execute("UPDATE threads SET wake_error=NULL WHERE seat=?", (seat,))
+    seats.clear_alerts(tx, seat, force=True)
+    if tries < WAKE_TRIES:
+        # The unread item can wake the seat again.
+        tx.db.execute("UPDATE leases SET holder=? WHERE kind='wake-through' AND key=? AND CAST(holder AS INTEGER)=?",
+                      (before, seat, through))
+    return True
+
+
 def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, deferred=False):
     if claims.away(row, tx.machine_id, sample=False):
         return
@@ -130,6 +157,10 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
     current = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
     if current["process"] and waits.live(current):
         return
+    absent = False
+    if not deferred and current["availability"] == "dormant" and current["wake_error"] == "uncertain":
+        absent = settle_absent(tx, seat, state.get("latest_run"), sampled)
+        current = tx.db.execute("SELECT * FROM presence WHERE id=?", (seat,)).fetchone()
     availability = current["availability"]
     if waits.refresh_failed(current):
         # One failed read is not an outage. Warn when the state was unknown before it too.
@@ -147,6 +178,9 @@ def apply_sample(tx, lease, adapter, row, state, started, sampled, grace, *, def
         return
     elif availability in waits.UNSETTLED:
         waits.supervise(tx, seat, grace)
+    elif absent:
+        # No other wake follows. Tell the supervisor, also if the seat retired by itself with open mail.
+        waits.stranded(tx, current)
     elif availability == "dormant" and not current["retired"]:
         if not waits.retire_idle(tx, seat, time.time()):
             waits.stranded(tx, current)
@@ -274,6 +308,12 @@ def sample_batch(store, lease, routes, batch, started, deadline, grace):
             detail = observe(adapter, row)
             if detail and "launch" in detail:
                 state = dict(state, launch=detail["launch"])
+        if (row["wake_error"] == "uncertain" and state and state.get("availability") == "dormant"
+                and not state.get("latest_run")):
+            # A listing can omit the run that settles the wake.
+            detail = observe(adapter, row)
+            if detail and "availability" in detail:
+                state = detail
         deferred = False
         if state is None:
             state = observe(adapter, row)
@@ -398,7 +438,7 @@ def reserve(tx, expected, sender, grace, seconds):
         return row, count, lease
 
 
-def before_send(tx, lease, row, grace, *, unsettled=False):
+def before_send(tx, lease, row, grace, *, unsettled=False, run=None):
     try:
         lease.check(tx.db)
     except Failure:
@@ -411,8 +451,21 @@ def before_send(tx, lease, row, grace, *, unsettled=False):
         return False
     if unsettled and not waits.unattended(current, grace, tx.machine_id):
         return False
+    save_run(tx, lease, row, run)
     mark_attempt(tx, row)
     return True
+
+
+def save_run(tx, lease, row, run):
+    """Keep what `settle_absent` needs, before the message can leave."""
+    through = row["through"] or 0
+    held = dict(tx.db.execute("SELECT kind,holder FROM leases WHERE kind IN ('wake-run','wake-through') AND key=?",
+                              (row["seat"],)).fetchall())
+    last = json.loads(held["wake-run"]) if "wake-run" in held else None
+    tries = last[3] + 1 if last and last[2] == through else 1
+    tx.db.execute("INSERT OR REPLACE INTO leases VALUES('wake-run',?,?,?,?,1)",
+                  (row["seat"], json.dumps([run, int(held.get("wake-through", 0)), through, tries]),
+                   claims.BOOT, lease.until))
 
 
 def mark_attempt(tx, row):
@@ -493,8 +546,8 @@ def attempt(store, adapter, row, count, lease, runtime, deadline, grace):
             raise ValueError("wake off")
         state, text = adapter.wake(thread, alias, count, min(deadline, lease.until),
                                    runtime["wake_verify_seconds"],
-                                   lambda unsettled=False: store.write(
-                                       lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled)))
+                                   lambda unsettled=False, run=None: store.write(
+                                       lambda tx: before_send(tx, lease, row, grace, unsettled=unsettled, run=run)))
         verified = text is not None
         if not verified:
             text = skipped(adapter, row, state["availability"], machine)

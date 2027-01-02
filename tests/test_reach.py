@@ -2448,6 +2448,83 @@ class Reach(CoordinationCase):
         self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
         self.assertNotIn("wake uncertain", self.run_as("a", "inbox"))
 
+    def lose_wake(self):
+        """A send that the provider never got."""
+        os.environ["TEST_MODE"] = "fail-send"
+        with patch.dict(self.layers["runtime"], wake_verify_seconds=0.12):
+            self.assertIn("wake uncertain", self.run_as("a", "inbox", "ask", self.target, "work"))
+        os.environ["TEST_MODE"] = "settled"
+
+    def expire_hold(self, age=reach.ARRIVAL + 1):
+        past = time.monotonic() - age
+        self.db.execute("UPDATE threads SET wake_until=?", (past,))
+        self.db.execute("UPDATE leases SET until=? WHERE kind IN ('wake','wake-run')", (past,))
+        self.host.store.wake_deadline = None
+        self.age()
+
+    def sends(self):
+        return sum(c[0] == "send" for c in self.calls())
+
+    def test_09_lost_wake_is_settled_and_repeated_once(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        self.expire_hold(reach.ARRIVAL - 30)
+        self.sample()
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")  # It can still arrive.
+        self.expire_hold()
+        self.db.execute("UPDATE obligations SET opened=opened-600")
+        os.environ["TEST_MODE"] = "fail-send"
+        with patch.dict(self.layers["runtime"], wake_verify_seconds=0.12):
+            self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        self.expire_hold()
+        self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)  # The same item does not loop.
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        alerts = self.run_as("a", "inbox")
+        self.assertNotIn("wake uncertain", alerts)
+        self.assertIn(f"STRANDED {self.target} · dormant", alerts)
+        os.environ["TEST_MODE"] = "settled"
+        self.assertIn("woke", self.run_as("a", "inbox", "ask", self.target, "new mail"))
+
+    def test_09_lost_wake_reaches_the_seat_on_the_second_try(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        self.expire_hold()
+        self.sample_and_deliver()
+        self.assertEqual(self.sends(), 2)
+        self.assertIsNone(self.row("SELECT wake_error FROM threads")[0])
+        self.assertNotIn("STRANDED", self.run_as("a", "inbox"))
+
+    def test_09_hold_stays_without_proof(self):
+        self.start()
+        self.sample()
+        self.lose_wake()
+        original = self.adapter.threads.evidence
+        for change in (dict(latest_run="later"), dict(latest_run=None), dict(availability="idle-unsettled")):
+            with self.subTest(change), patch.object(
+                    type(self.adapter.threads), "evidence", lambda _, *a, **k: original(*a, **k) | change):
+                self.expire_hold()
+                self.sample_and_deliver()
+                self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        # A listing without the run needs the individual read. Its failure is no proof.
+        with patch.object(type(self.adapter), "summaries", lambda *_: {"target": dict(
+                status="completed", availability="dormant", settled=True, archived=False)}):
+            os.environ["TEST_MODE"] = "fail-read"
+            self.expire_hold()
+            self.sample_and_deliver()
+            self.assertEqual(tuple(self.row("SELECT wake_error,availability FROM threads")), ("uncertain", "dormant"))
+            os.environ["TEST_MODE"] = "settled"
+        # A hold of an earlier release has no saved run.
+        self.db.execute("DELETE FROM leases WHERE kind='wake-run'")
+        self.expire_hold()
+        self.sample_and_deliver()
+        self.assertEqual(self.row("SELECT wake_error FROM threads")[0], "uncertain")
+        self.assertEqual(self.sends(), 1)
+
     def test_09_failed_gate_clears_pending(self):
         self.start()
         self.sample()
