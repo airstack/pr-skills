@@ -1,6 +1,6 @@
 """Reservations and inspection-only operations. No scheduler can dispatch these."""
 
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict, field, replace
 import json
 import time
 from aos.sdk import Source
@@ -162,8 +162,6 @@ def start(tx, actor, r, sender, policy):
     ):
         raise Failure("FENCED")
     if r.bypass and not any(b["kind"] == "merge" for b in blockers):
-        from dataclasses import replace
-
         generation = tx.event("merge.reserved", a.topic, operation=r.operation)["seq"]
         r = replace(r, generation=generation, bypass=False)
         tx.db.execute(
@@ -298,6 +296,14 @@ def observed_merge(tx, topic, head, merged_at, train):
     )
 
 
+def held_train(db, operation):
+    row = db.execute(
+        """SELECT json_extract(f.details,'$.held_merge') FROM actions a JOIN facts f ON f.topic=a.subject
+           WHERE a.id=? AND a.action='pr merge' AND f.kind='state' AND f.deleted=0""", (operation,)
+    ).fetchone()
+    return row and row[0]
+
+
 def held_merge(tx, topic):
     """The seat's own merge did not happen. Record the merge that the poll saw meanwhile."""
     row = tx.db.execute(
@@ -316,6 +322,10 @@ def held_merge(tx, topic):
 def finish(tx, actor, attempt, outcome, policy, inspect, reader):
     """`reader` is the seat whose receipt reports this result. Recovery has none."""
     db = tx.db
+    if inspect and outcome.status == "confirmed" and (train := held_train(db, attempt.operation)):
+        # The inspection can read less than the poll did. The poll's positive evidence wins.
+        outcome = replace(outcome, status="absent", settled=True,
+                          proof=f"merged through {train}, not by this attempt")
     status = sync.record(
         tx,
         attempt,

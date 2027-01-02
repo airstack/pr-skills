@@ -583,8 +583,11 @@ RESOURCES = frozenset({
 })
 
 
+UNCLEAR = 0
+
+
 def containing(client, repo, number, head, target, merged_at):
-    """The PR whose merge brought `head` into the target branch. None for a merge of its own, or if unclear.
+    """The PR whose merge brought `head` into the target branch. None for a merge of its own, or UNCLEAR.
 
     GitHub merges the PR of a branch first. A second or more later it marks every PR whose head is in that branch.
     Two PRs that merged in the same second can name each other, so that order proves nothing.
@@ -600,10 +603,12 @@ def containing(client, repo, number, head, target, merged_at):
         if len(rows) < SIZE:
             break
     else:
+        return UNCLEAR
+    if not merged:
         return None
     merged.sort()
-    if not merged or merged[0][0] == merged_at or len(merged) > 1 and merged[0][0] == merged[1][0]:
-        return None
+    if merged[0][0] == merged_at or len(merged) > 1 and merged[0][0] == merged[1][0]:
+        return UNCLEAR
     return merged[0][1]
 
 
@@ -1536,6 +1541,8 @@ class Github:
                         return unknown
                     train = containing(client, a["repo"], int(number), head, row["base"]["ref"],
                                        timestamp(row["merged_at"]))
+                    if train == UNCLEAR:
+                        return Outcome("uncertain", "GitHub does not show clearly which PR merged this head")
                     if train:
                         # Another PR brought this head in. The seat's request did nothing.
                         return Outcome("absent", f"merged through #{train}, not by this attempt", True)

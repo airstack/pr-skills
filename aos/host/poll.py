@@ -156,10 +156,15 @@ def prepare(store, adapter, source, item, before=None):
     return item, (key, rev)
 
 
+def lookups(error):
+    found = re.search(r"train lookup (\d+)", error or "")
+    return int(found[1]) if found else 0
+
+
 def containing(store, adapter, source, items, error):
     """Name the PR that brought each newly merged PR in. Only such a PR costs a request.
 
-    `error` is the last poll error. It counts the lookups that failed in a row, and no other failure.
+    `error` is the last poll error. It keeps the count of failed lookups, also through other failures.
     """
     lookup = getattr(adapter, "train", None)
     trains = {}
@@ -170,8 +175,7 @@ def containing(store, adapter, source, items, error):
             except Exception as exc:
                 if getattr(exc, "limited_until", None):
                     raise
-                failed = re.search(r"train lookup (\d+)", error or "")
-                failed = int(failed[1]) + 1 if failed else 1
+                failed = lookups(error) + 1
                 # Retry the poll, but a lasting failure must not hide the merge.
                 if failed <= 3:
                     cause = getattr(exc, "poll_diagnostic", None) or type(exc).__name__
@@ -211,6 +215,8 @@ def refresh(store, key, adapter, duration=45, interval=60):
 
     def fail(tx, cause):
         check(tx.db, lease, cursor)
+        if (count := lookups(feed["error"])) and not lookups(cause):
+            cause += f" · train lookup {count}"
         delay = random.uniform(0.8, 1.2) * min(900, 2 ** min(feed["failures"], 10))
         tx.db.execute("UPDATE sources SET due=? WHERE id=?", (time.time() + delay, key))
         tx.db.execute(

@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit, parse_qs
 
-from aos.adapters.github import Missing, containing, APIError, Rejected, unpack, marker, iso
+from aos.adapters.github import UNCLEAR, Missing, containing, APIError, Rejected, unpack, marker, iso
 from aos.core import claims, polling, sync, topics
 from aos.core.store import Failure
 from aos.host import poll, projects
@@ -604,10 +604,31 @@ class Providers(unittest.TestCase):
 
         self.assertEqual(find([row(12, t2), row(40, t1)]), 40)
         self.assertEqual(find(many[:30] + [row(40, t1)]), 40)
+        self.assertIsNone(find([row(12, t2), row(41, None), row(42, t1, "other")]))
         # Two PRs with one head that merged in the same second would name each other.
-        self.assertIsNone(find([row(12, t2), row(40, t2)]))
-        self.assertIsNone(find([row(40, t1), row(41, t1)]))
-        self.assertIsNone(find([row(40, t1), *many]))
+        self.assertIs(find([row(12, t2), row(40, t2)]), UNCLEAR)
+        self.assertIs(find([row(40, t1), row(41, t1)]), UNCLEAR)
+        self.assertIs(find([row(40, t1), *many]), UNCLEAR)
+
+    def test_train_lookup_count_survives_other_failures(self):
+        self.own()
+        self.scan()
+        self.merged_remotely()
+        self.client.data["containing"] = None
+        broken = Mock(side_effect=APIError("HTTP 502"))
+        for count in range(1, 4):
+            self.db.execute("UPDATE sources SET due=0")
+            with self.assertRaises(APIError):
+                self.scan()
+            self.db.execute("UPDATE sources SET due=0")
+            with patch.object(self.adapter, "client", broken), self.assertRaises(APIError):
+                self.scan()
+            error = self.one("SELECT error FROM feeds")
+            self.assertIn("HTTP 502", error)
+            self.assertEqual(error.count(f"train lookup {count}"), 1)
+        self.db.execute("UPDATE sources SET due=0")
+        self.scan()
+        self.assertEqual(self.one("SELECT detail FROM workflow"), "merged on GitHub, not by aos")
 
     def test_poll_records_merge_between_preflight_and_dispatch(self):
         self.own()
@@ -634,7 +655,12 @@ class Providers(unittest.TestCase):
         event, = self.merges()
         self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
 
-    def own_merge(self, status):
+    def test_held_train_wins_over_a_weaker_inspection(self):
+        self.own_merge("train", containing=[])
+        event, = self.merges()
+        self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
+
+    def own_merge(self, status, **remote):
         """A seat's merge of PR 12 that has no known result."""
         self.own()
         self.scan()
@@ -642,7 +668,7 @@ class Providers(unittest.TestCase):
                 self.assertRaises(Failure) as error:
             self.call("pr", "merge", "12", "--head", "a"*40, actor=1)
         self.assertEqual(error.exception.code, "UNCERTAIN")
-        self.merged_remotely((40, 2, "main"))
+        self.merged_remotely(*[] if status == "confirmed" else [(40, 2, "main")])
         self.scan()
         self.assertEqual(self.one("SELECT count(*) FROM workflow"), 0)
         operation = error.exception.details["attempt"]
@@ -651,6 +677,7 @@ class Providers(unittest.TestCase):
             self.call("inbox", "resolve", operation)
             return
         self.db.execute("UPDATE attempts SET until=0")
+        self.client.data.update(remote)
         answer = self.adapter.inspect_action
         if status == "train":
             self.client.data["pr"]["merge_commit_sha"] = "c"*40

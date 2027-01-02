@@ -212,7 +212,7 @@ class GithubRecovery(unittest.TestCase):
         train = dict(number=40, merged_at="2030-01-01T00:00:07Z", base=dict(ref="main"))
         self.assertEqual(self.lost(attempt, merged, [])[0].status, "confirmed")
         self.assertEqual(self.lost(attempt, merged, [dict(train, merged_at=merged["merged_at"])])[0].status,
-                         "confirmed")
+                         "uncertain")
         result, path = self.lost(attempt, merged, [train])
         self.assertEqual((result.status, result.proof), ("absent", "merged through #40, not by this attempt"))
         self.assertIn(f"commits/{HEAD}/pulls", path)
