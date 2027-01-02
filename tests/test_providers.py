@@ -335,6 +335,7 @@ class Providers(unittest.TestCase):
         self.client = Replay(self.tmp / "remote")
         self.adapter = self.host.providers["github"]
         self.adapter.client = self.client
+        self.enterContext(patch("aos.adapters.github.SETTLE", 0))
         self.host.providers["github-issues"].client = self.client
         retry_fixture_writes(self.host.store)
         self.db = self.host.store.db
@@ -539,6 +540,29 @@ class Providers(unittest.TestCase):
         event, = self.merges()
         self.assertEqual((event["head"], event["observed"]), ("b"*40, True))
         self.assertNotIn("train", event)
+
+    def test_train_that_github_lists_late(self):
+        self.own()
+        self.scan()
+        at = self.merged_remotely((40, 2, "main"))
+        rows, self.client.data["containing"] = self.client.data["containing"], []
+        # GitHub's clock can be ahead. The wait has a limit.
+        for now, wait in ((at + 3, 17), (at - 500, 20)):
+            with patch("aos.adapters.github.SETTLE", 20), patch("aos.adapters.github.time") as clock:
+                clock.time.return_value = now
+                clock.sleep.side_effect = lambda seconds: self.client.data.update(containing=rows)
+                name = self.adapter.train(self.source, dict(head="a"*40, target="main", merged_at=at))
+                self.assertEqual(name, "pr:sample/project#40")
+                clock.sleep.assert_called_once_with(wait)
+            self.client.data["containing"] = []
+        with patch("aos.adapters.github.SETTLE", 20), patch("aos.adapters.github.time") as clock:
+            clock.time.return_value = at + 21
+            self.assertEqual(self.adapter.train(self.source, dict(head="a"*40, target="main", merged_at=at)), "")
+            clock.sleep.assert_not_called()
+            self.client.data["containing"] = rows
+            clock.time.return_value = at + 1
+            self.assertTrue(self.adapter.train(self.source, dict(head="a"*40, target="main", merged_at=at)))
+            clock.sleep.assert_not_called()
 
     def test_train_tie_has_no_name(self):
         self.own()

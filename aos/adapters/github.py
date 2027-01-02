@@ -584,6 +584,8 @@ RESOURCES = frozenset({
 
 
 UNCLEAR = 0
+# GitHub marks a PR as merged some seconds before its list for the commit shows the train as merged.
+SETTLE = 20
 
 
 def containing(client, repo, number, head, target, merged_at):
@@ -858,8 +860,12 @@ class Github:
 
     def train(self, source, facts):
         """The topic of the PR whose merge brought this head in, or ""."""
-        number = containing(self.client, source.repo, int(source.number), facts["head"],
-                            facts["target"], facts["merged_at"])
+        query = (source.repo, int(source.number), facts["head"], facts["target"], facts["merged_at"])
+        number = containing(self.client, *query)
+        young = (facts["merged_at"] or 0) + SETTLE - time.time()
+        if number is None and young > 0:
+            time.sleep(min(young, SETTLE))
+            number = containing(self.client, *query)
         return source.topic.removesuffix(str(source.number)) + str(number) if number else ""
 
     def summaries(self, sources):
