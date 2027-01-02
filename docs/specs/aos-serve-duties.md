@@ -30,7 +30,7 @@ wakes and cleans up. With many waits, each one looks for the same work and start
 
 With `aos serve` enabled, one **runner** for each project does this work. The waits only watch for their own mail.
 
-### Measured on `devops1`, v0.10.41, 12 cores
+### Measured on `server1`, v0.10.41, 12 cores
 
 | What | Value |
 |---|---|
@@ -210,7 +210,7 @@ All offline, with temporary homes.
 ## Rollout
 
 1. Measure again. The fix of the repeated starts is in v0.10.43.
-2. Release this. The runner is off by default. Turn it on for Airship and measure for one day.
+2. Release this. The runner is off by default. Turn it on for one busy project and measure for one day.
 3. Make it the default. Keep the setting.
 
 ## Alternatives that we did not choose
