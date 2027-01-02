@@ -1,14 +1,16 @@
 """List the repo documents that the settings, roles and installed skills of one checkout point to."""
 
 import argparse
+import os
 import shlex
 from functools import cache
+from pathlib import Path, PurePosixPath
 
 from aos.arguments import argument_parser
 from aos.host import config, skills
 
 from . import reader
-from .check import installed, references
+from .check import references
 from .roots import Refusal, Roots
 from .steering import entries
 
@@ -31,16 +33,12 @@ Settings and files come from this checkout. Not checked: """ + ", ".join(NOT_CHE
 
 class Inventory:
     def __init__(self, checkout):
-        self.found, self.errors, self.skill_files = {}, [], set()
+        self.found, self.errors, self.owned = {}, [], set()
         self.document = cache(reader.Document)
         # Settings and files come from one checkout, so a PR can rename a document and its alias together.
-        self.roots, self.checkout = Roots(checkout), checkout.resolve()
-        project, runtime = self.load("project.jsonc"), self.load("runtime.jsonc", optional=True)
-        try:
-            config.validate_docs(project)
-            self.roots.docs, self.roots.aliases = project.get("docs", {}), project.get("docAliases", {})
-        except (ValueError, TypeError, AttributeError) as exc:
-            self.errors.append(f"{CONFIG}project.jsonc: {exc}")
+        self.checkout = checkout.resolve()
+        project, runtime = self.load("project"), self.load("runtime")
+        self.roots = Roots(self.checkout, project.get("docs", {}), project.get("docAliases", {}))
         sources = self.installed()
         for key, folder in self.roots.docs.items():
             reason = None
@@ -52,28 +50,56 @@ class Inventory:
             self.add(path, self.user("setting", "docs." + key, "project.jsonc"), path, "directory", reason=reason)
         for name in self.roots.aliases:
             self.cite("@" + name, self.user("alias", name, "project.jsonc"))
-        self.roles(runtime)
+        for role, options in runtime.get("roles", {}).items():
+            self.role(role, options)
         for path in sources:
             self.skill(path)
 
-    def load(self, name, optional=False):
-        path = self.checkout / CONFIG / name
+    def load(self, layer):
+        name = CONFIG + layer + ".jsonc"
+        path = self.checkout / name
         try:
-            return config.load(path) if path.exists() or not optional else {}
-        except (OSError, ValueError) as exc:
-            self.errors.append(f"{CONFIG}{name}: {exc.strerror if isinstance(exc, OSError) else exc}")
+            if path.resolve() != path:
+                raise ValueError("Linked config")
+            data = config.load(path)
+            config.validate(layer, data)
+            return data
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            self.errors.append(f"{name}: {exc.strerror if isinstance(exc, OSError) else exc}")
             return {}
 
     def installed(self):
+        """The skill texts of the manifest. A file that is missing or leads elsewhere makes the list incomplete."""
+        folder = self.checkout / ".agents/skills"
         try:
-            if skills.manifest(self.checkout)[0] is None:
+            version, files, _ = skills.manifest(self.checkout)
+            if version is None:
                 raise ValueError("no installed skills")
-            paths = dict.fromkeys(path for path, _ in installed(self.roots, guides=False))
-        except Exception as exc:
-            self.errors.append(f".agents/skills: {str(exc) or 'the manifest cannot be read'}")
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            self.errors.append(f".agents/skills/.aos-skills: {exc}")
             return []
-        self.skill_files = {path.resolve() for path in paths}
-        return list(paths)
+        paths = []
+        for name in files:
+            try:
+                parts = PurePosixPath(name).parts
+                if not name.isprintable() or name.startswith("/") or ".." in parts:
+                    raise ValueError("invalid name in the manifest")
+                base, rest = folder, name
+                if parts[0] == "pr-protocol":
+                    base, rest = self.roots.root("pr"), name.removeprefix("pr-protocol/")
+                path = base / rest
+                self.owned.add(path)
+                if not name.endswith(".md"):
+                    continue
+                if path.resolve() != path:
+                    raise ValueError("linked skill file")
+                self.document(path)
+                paths.append(path)
+            except (OSError, ValueError, IndexError) as exc:
+                self.errors.append(f"skill file {name!r}: {exc}")
+            except Refusal as exc:
+                self.errors.append(f"skill file {name}: {exc.code.replace('_', ' ')}")
+        return paths
 
     @staticmethod
     def user(kind, name, source, *, line=None, load=None):
@@ -82,7 +108,8 @@ class Inventory:
 
     def add(self, target, user, path=None, kind=None, *, heading=None, lines=None, reason=None):
         status = MISSING.get(reason, "invalid") if reason else "ok"
-        item = self.found.setdefault(target, dict(
+        # A file name can hold # or :, and a role can refuse what an alias may name.
+        item = self.found.setdefault((target, kind, status, reason), dict(
             target=target, path=path, kind=kind, heading=heading, lines=lines, status=status,
             reason=reason if status == "invalid" else None, used_by=[]))
         if user not in item["used_by"]:
@@ -97,29 +124,35 @@ class Inventory:
             prefix, rest = self.roots.split(direct, fact)
             if prefix in ("machine:", "workspace:"):
                 return
-            _, sel, path = reader.locate(self.roots, prefix, rest)
+            root, sel, path = reader.locate(self.roots, prefix, rest)
         except Refusal as exc:
             self.add(spec, user, reason=exc.code)
             return
         reason, kind = None, "file"
         try:
-            if not path.exists():
-                raise Refusal("not_found")
             if path.is_dir():
                 kind = "directory"
+            elif not path.exists() or sel.kind == "file" and rest.endswith("/"):
+                raise Refusal("not_found")
             else:
                 document = self.document(path)
                 if sel.kind in ("heading", "range"):
                     reader.sections(sel, document, 0)
+            # A role loads one document or section, as in steering.
+            if user["type"] == "role" and (kind == "directory" or sel.kind == "regex"):
+                raise Refusal("invalid_selector")
         except Refusal as exc:
             reason = exc.code
         except OSError:
             reason = "unreadable"
-        owned = prefix == "aos:" or path in self.skill_files
-        if owned and not reason:
+        # Name the path as written. A link is a file that has to stay, too.
+        written = Path(os.path.normpath(root / sel.name.removeprefix(prefix)))
+        if not reason and (prefix == "aos:" or written in self.owned):
             return
-        name = str(path.relative_to(self.checkout)) if path.is_relative_to(self.checkout) and prefix != "aos:" else None
-        target = (name or direct.partition("#")[0]) + ("/" if kind == "directory" else "")
+        inside = prefix != "aos:" and written.is_relative_to(self.checkout)
+        slash = "/" if kind == "directory" else ""
+        name = str(written.relative_to(self.checkout)) + slash if inside else None
+        target = name or sel.name.rstrip("/") + slash
         heading = lines = None
         if sel.kind == "heading":
             kind, heading = "section", sel.fragment
@@ -127,37 +160,31 @@ class Inventory:
         elif sel.kind == "range":
             kind, lines = "lines", f"{sel.start}-{sel.end or ''}"
             target += ":" + lines
-        self.add(target, user, name and name + ("/" if kind == "directory" else ""), kind,
-                 heading=heading, lines=lines, reason=reason)
+        self.add(target, user, name, kind, heading=heading, lines=lines, reason=reason)
 
-    def roles(self, runtime):
-        try:
-            for role, options in runtime.get("roles", {}).items():
-                lists = ((options.get("startup", {}).get("inject", []), "inject", "start"),
-                         (options.get("references", []), "references", "on_demand"))
-                for value, kind, load in lists:
-                    for item in entries(value, kind):
-                        if "file" in item:
-                            self.cite(item["file"], self.user("role", role, "runtime.jsonc", load=load))
-                for spec in options.get("reads", ()):
-                    self.cite(spec, self.user("role", role, "runtime.jsonc", load="start"))
-        except (ValueError, TypeError, AttributeError) as exc:
-            self.errors.append(f"{CONFIG}runtime.jsonc roles: {exc}")
+    def role(self, role, options):
+        startup = options.get("startup", {})
+        for value, kind, load in ((startup.get("instructions", []), "instructions", "start"),
+                                  (startup.get("inject", []), "inject", "start"),
+                                  (options.get("references", []), "references", "on_demand")):
+            for item in entries(value, kind):
+                if "file" in item:
+                    self.cite(item["file"], self.user("role", role, "runtime.jsonc", load=load))
+        for spec in options.get("reads", ()):
+            self.cite(spec, self.user("role", role, "runtime.jsonc", load="start"))
 
     def skill(self, path):
-        name = str(path.relative_to(self.checkout))
-        try:
-            lines = self.document(path).lines
-        except Refusal as exc:
-            self.errors.append(f"{name}: {exc.code.replace('_', ' ')}")
-            return
-        for number, kind, target in references(lines, False):
+        source = str(path.relative_to(self.checkout))
+        name = path.parent.name if path.name == "SKILL.md" else path.stem
+        for number, kind, target in references(self.document(path).lines, False):
+            user = self.user("skill", name, source, line=number)
             if kind == "read":
-                skill = path.parent.name if path.name == "SKILL.md" else path.stem
-                self.cite(target, self.user("skill", skill, name, line=number))
+                self.cite(target, user)
+            elif kind == "invalid":
+                self.add(target, user, reason="invalid_selector")
 
     def data(self):
-        documents = sorted(self.found.values(), key=lambda d: (d["status"] == "ok", d["target"]))
+        documents = sorted(self.found.values(), key=lambda d: (d["status"] == "ok", d["target"], d["kind"] or ""))
         return dict(complete=not self.errors, problems=sum(d["status"] != "ok" for d in documents),
                     documents=documents, errors=self.errors, not_checked=list(NOT_CHECKED))
 

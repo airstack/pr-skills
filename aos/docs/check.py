@@ -17,6 +17,12 @@ LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)|^\s*\[[^\]]+\]:\s*(\S+)")
 READ = re.compile(r"\baos\s+read\s+")
 
 
+def placeholder(target):
+    """A template such as <n>. The pattern of PATH:/regex/ can hold the same characters."""
+    name, mark, pattern = target.partition(":/")
+    return PLACEHOLDER.search(name if mark and pattern.endswith("/") else target)
+
+
 class Partial(Exception):
     pass
 
@@ -78,7 +84,7 @@ def references(lines, links, *, content_only=False):
         for code in spans:
             try:
                 for target in selectors(code, content_only=content_only):
-                    if not PLACEHOLDER.search(target):
+                    if not placeholder(target):
                         yield number, "read", target
             except ValueError:
                 yield number, "invalid", code
@@ -236,7 +242,7 @@ class Checker:
                     role_reads=self.role_reads, deferred=self.deferred)
 
 
-def installed(roots, *, guides=True):
+def installed(roots):
     folder = roots.checkout / ".agents/skills"
     try:
         _, files, _ = skills.manifest(roots.checkout)
@@ -248,7 +254,7 @@ def installed(roots, *, guides=True):
             if not path.is_relative_to(folder) or ".." in path.parts:
                 raise Partial
             yield path, folder
-    for key in ("pr", "aos") if guides else ("pr",):
+    for key in ("pr", "aos"):
         try:
             folder = roots.root(key)
         except Refusal:

@@ -160,9 +160,14 @@ class Doctor(DoctorCases):
         self.configure({"pr": "docs/agents/pr", "docs": "docs"})
         (self.checkout / "docs/two parts.md").write_text("# One\n\n## Two parts\n")
         (self.checkout / "docs/old.md").write_text("[unlisted](linked.md)\n")
+        (self.checkout / "docs/start.md").write_text("Start\n")
+        (self.pr / "ours.md").write_text("Ours\n")
+        self.aliases["ours"] = "pr:ours.md"
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
         (self.config / "runtime.jsonc").write_text(json.dumps({"roles": {
             "*": {"startup": {"inject": ["@protocol", {"text": "Words"}]}},
-            "owner": {"startup": {"inject": ["docs:two parts.md#two-parts"]},
+            "owner": {"startup": {"inject": ["docs:two parts.md#two-parts"],
+                                  "instructions": ["Words", {"file": "docs:start.md"}]},
                       "references": [{"file": "@focus", "description": "Why"}, "docs/policy.md:1-2"]},
             "ruler": {"reads": ["docs:old.md"]},
         }}))
@@ -174,6 +179,8 @@ class Doctor(DoctorCases):
         self.assertEqual((focus["path"], focus["kind"], focus["heading"]), ("docs/policy.md", "section", "review-focus"))
         self.assertEqual(self.users(focus), [("alias", "focus", None, None), ("role", "owner", "on_demand", "@focus")])
         self.assertEqual(self.users(found["docs/two parts.md#two-parts"]), [("role", "owner", "start", None)])
+        self.assertEqual(self.users(found["docs/start.md"]), [("role", "owner", "start", None)])
+        self.assertEqual(self.users(found["docs/agents/pr/ours.md"]), [("alias", "ours", None, None)])
         self.assertEqual(found["docs/policy.md:1-2"]["lines"], "1-2")
         self.assertEqual(self.users(found["docs/old.md"]), [("role", "ruler", "start", None)])
         self.assertEqual(self.users(found["docs/"]), [("setting", "docs.docs", None, None)])
@@ -227,8 +234,15 @@ class Doctor(DoctorCases):
 
     def test_documents_are_incomplete_when_a_source_cannot_be_read(self):
         runtime, manifest = self.config / "runtime.jsonc", self.checkout / ".agents/skills/.aos-skills"
-        skill = next((self.checkout / ".agents/skills").glob("pr-owner/SKILL.md"))
-        for path, content, name in ((runtime, "{", "runtime.jsonc"), (manifest, None, ".agents/skills"),
+        skill = self.checkout / ".agents/skills/pr-owner/SKILL.md"
+        names = json.loads(manifest.read_text())
+        bad = lambda key: json.dumps(names | dict(files=names["files"] | {key: "0" * 64}))
+        for path, content, name in (
+                                    (runtime, None, "runtime.jsonc"), (self.pr / "landing.md", None, "pr-protocol/landing.md"),
+                                    (runtime, '{"roles":{"owner":{"reads":[2,"gone.md"]}}}', "reads"),
+                                    (runtime, '{"roles":{"owner":{"reads":"gone.md"}}}', "reads"),
+                                    (manifest, bad("../x.md"), "invalid name"), (manifest, bad("a\0.md"), "invalid name"),
+                                    (manifest, bad(""), "skill file"), (manifest, '{"files":[]}', ".aos-skills"),(runtime, "{", "runtime.jsonc"), (manifest, None, ".agents/skills"),
                                     (runtime, '{"roles":{"owner":{"references":[7]}}}', "roles"),
                                     (self.project, "[", "project.jsonc"), (skill, None, "pr-owner/SKILL.md")):
             with self.subTest(name=name):
@@ -241,6 +255,44 @@ class Doctor(DoctorCases):
                 self.assertIn("NOT COMPLETE", "\n".join(self.text("check", status=2)))
                 path.unlink(missing_ok=True) if before is None else path.write_bytes(before)
         self.documents("check")
+
+    def test_linked_settings_and_skills_are_not_followed(self):
+        outside = self.checkout.parent / "outside"
+        for path in (self.config / "runtime.jsonc", self.checkout / ".agents/skills/pr-owner"):
+            path.rename(outside)
+            path.symlink_to(outside)
+            self.assertIn(path.name, " ".join(self.documents("check", 2)[0]["errors"]))
+            path.unlink()
+            outside.rename(path)
+        self.documents("check")
+
+    def test_documents_with_similar_selectors_stay_apart(self):
+        docs = self.checkout / "docs"
+        (docs / "a.md").write_text("# One\n")
+        (docs / "a.md#missing").write_text("A file\n")
+        (docs / "link.md").symlink_to("a.md")
+        for names in (("docs:a.md#missing", "docs:link.md#missing"), ("docs:link.md#missing", "docs:a.md#missing")):
+            self.aliases = dict.fromkeys(STANDARD_ALIASES, "docs:policy.md") | dict(zip(("one", "two"), names))
+            self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+            data, found = self.documents("check", 1)
+            self.assertEqual(data["problems"], 1)
+            self.assertEqual((found["docs/a.md#missing"]["kind"], found["docs/a.md#missing"]["status"]), ("file", "ok"))
+            self.assertEqual(found["docs/link.md#missing"]["status"], "heading_missing")
+
+    def test_documents_follow_the_rules_of_the_reader(self):
+        self.aliases |= dict(folder="docs", pattern="docs:policy.md:/Review/", slash="docs:policy.md/")
+        self.configure({"pr": "docs/agents/pr", "docs": "docs"})
+        (self.config / "runtime.jsonc").write_text(json.dumps({"roles": {
+            "*": {"startup": {"inject": []}}, "owner": {"references": ["@folder", "@pattern"]}}}))
+        with (self.pr / "protocol.md").open("a") as stream:
+            stream.write("\n`aos read 'docs:gone.md:/x.*/'` `aos read 'docs:open.md` `aos read docs:<n>.md aos:gone.md:2-3`\n")
+        data, _ = self.documents("check", 1)
+        wrong = [(d["target"], d["status"], d["used_by"][0]["type"]) for d in data["documents"] if d["status"] != "ok"]
+        self.assertCountEqual(wrong, [
+            ("docs/", "invalid", "role"), ("docs/policy.md", "invalid", "role"), ("docs/policy.md", "file_missing", "alias"),
+            ("docs/gone.md", "file_missing", "skill"), ("aos read 'docs:open.md", "invalid", "skill"),
+            ("aos:gone.md:2-3", "file_missing", "skill"),
+        ])
 
     def test_documents_use_one_checkout_without_registration(self):
         import subprocess

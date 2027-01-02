@@ -210,7 +210,9 @@ def documents(checkout, project, result, problems, roles=None, sources=None, run
                     name = entry.get("target") or ("@" + entry["alias"] if "alias" in entry else "")
                     problems.append(dict(
                         message=f"{key}: {name + ' · ' if name else ''}{reason}{origin_note}",
-                        next="aos docs check" if "error" in entry else "aos seat protocol " + role))
+                        # The list leaves the settings of one machine out.
+                        next="aos docs check" if "error" in entry and entry["source"] != "runtime.local.jsonc"
+                        else "aos seat protocol " + role))
         for message in dict.fromkeys(setup.problems):
             problems.append(dict(message=message, next="aos read 'aos:setup.md#parts-for-one-setup'"))
     unmapped = {p["target"] for p in checker.problems if p["reason"] == "unmapped_alias"}
@@ -220,7 +222,7 @@ def documents(checkout, project, result, problems, roles=None, sources=None, run
         if item["source"].startswith("roles."):
             import shlex
 
-            message = "{source} {target} · {reason}".format(**item)
+            message = "{source} {target} · {reason}".format(**item) + origin_note
             if item["reason"] == "heading_not_found":
                 target = roots.aliases.get(item["target"].removeprefix("@"), item["target"])
                 command = "aos read --toc " + shlex.quote(target.rpartition("#")[0])
