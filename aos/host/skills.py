@@ -32,6 +32,18 @@ def manifest(root):
     return pin.version(data.get("version")), files, pr
 
 
+def check_name(name):
+    relative = Path(name)
+    if (
+        len(relative.parts) < 2
+        or not relative.parts[0].startswith("pr-")
+        or ".." in relative.parts
+        or str(relative) != name
+        or not name.isprintable()
+    ):
+        raise ValueError("Invalid skill path")
+
+
 def fingerprints(source):
     return {
         str(path.relative_to(source)): digest(path)
@@ -86,14 +98,7 @@ def install(root, release, version, dry_run):
     files = fingerprints(source)
     conflicts = []
     for name in sorted(old.keys() | files.keys()):
-        relative = Path(name)
-        if (
-            len(relative.parts) < 2
-            or not relative.parts[0].startswith("pr-")
-            or ".." in relative.parts
-            or str(relative) != name
-        ):
-            raise ValueError("Invalid skill path")
+        check_name(name)
         if previous and previous != pr and name in old and name.startswith("pr-protocol/"):
             if os.path.lexists(root / previous / name.removeprefix("pr-protocol/")):
                 raise ValueError(f"docs.pr changed from {previous} to {pr}. Run git mv "

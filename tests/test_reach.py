@@ -2362,6 +2362,36 @@ class Reach(CoordinationCase):
         self.assertEqual(text.count("not woken · wake budget"), 2)
         self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
 
+    def test_long_wait_has_a_new_wake_budget_in_each_turn(self):
+        self.start()
+        self.people["c"] = replace(self.people["c"], thread_provider="t3", thread="c")
+        other = self.run_as("c", "seat", "start", "owner").split()[0]
+        self.age()
+        os.environ["LIST_IDS"] = "target c"
+        self.sample()
+        store = self.host.store
+        with patch.object(reach, "deliver", return_value=[]):
+            self.run_as("a", "inbox", "ask", "pr:8", f"{self.target} {other}", "--local")
+        store.wake_targets.clear()
+        seats = [row[0] for row in self.db.execute("SELECT seat FROM threads WHERE thread IN ('target','c') ORDER BY thread")]
+        wait = Duties(self.host)
+        wait.helper = Mock(**{"poll.return_value": None})
+
+        def due(*args, **options):
+            store.wake_targets.add(seats.pop(0))
+
+        from aos.host import duties
+        with patch.object(wait, "launch"), patch.object(duties.waits, "duties", due):
+            wait.tick()
+            self.assertEqual([c[0] for c in self.calls()].count("send"), 1)
+            # The next wake of this wait comes long after the first one.
+            store.wake_deadline = time.monotonic() - 1
+            wait.scan_at = 0
+            os.utime(wait.scan_path, (0, 0))
+            wait.tick()
+        self.assertEqual(seats, [])
+        self.assertEqual([c[0] for c in self.calls()].count("send"), 2)
+
     def test_worker_wakes_supervisor_even_with_inherited_thread(self):
         self.people["b"] = replace(self.people["b"], thread="sender")
         self.start(hold=True)

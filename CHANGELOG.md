@@ -3,6 +3,49 @@
 What each release changes, newest first. [MIGRATION.md](MIGRATION.md) lists what you must do. The release page of a tag
 is its section here.
 
+## v0.10.45 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **Comments on a finished PR or issue leave the inbox after you saw them.** One hour after the end, only acknowledged
+  comments left the inbox. Agents rarely acknowledge them, so a busy lead again had more than 170 items. Now a comment from
+  before the end also leaves the inbox when the inbox showed it more than one hour ago. A comment that the inbox
+  has not shown stays. (#570)
+
+## v0.10.44 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **Background GitHub polls use less CPU.** A poll gets its login from `gh` once and reuses one HTTPS connection for
+  its reads. It still uses `gh` for a proxy, a custom API host or a Unix socket,
+  and for everything that it writes. (#569)
+- **A poll can use partial GitHub summaries.** When GitHub reports an error for one topic in a batch, AOS can still
+  use the summaries of the other topics. It checks the affected topic through REST. (#569)
+
+## v0.10.43 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **Waits no longer start the same background job several times.** Each `aos inbox --wait` looks for due work and starts a
+  worker for it. The worker took its lease only after its start, so other waits started the same job meanwhile. On a project
+  with 12 waits, 8 of 10 workers found their job taken and ended at once. They used almost one processor core. A wait now
+  reserves the job before it starts the worker. If the worker dies, the reservation ends after at most 15 seconds. (#566)
+- **A long wait wakes other seats each time.** `aos inbox --wait` had one time budget for all its wakes. Some seconds after its
+  first wake, it dropped every later one. Other processes often sent the wake instead, so this was hard to see. Each
+  turn of a wait now has its own budget. (#568)
+
+## v0.10.42 — 2027-01-02
+
+No repository change is required. The skills did not change.
+
+- **`aos docs list` shows which repo documents agents need.** One line names a file or heading and everything that points to
+  it: an alias, a role or a line in an installed skill. Use it before you delete or rename documents.
+  It does not follow links between repo documents and does not read the repo's own skills. (#563)
+- **`aos docs check` is the same as a check for CI.** It shows only what is missing. Exit 1 means that a file or heading is
+  missing or invalid, 2 that AOS could not read everything. It uses the settings of the checkout in which it runs, so one PR can
+  rename a document and its alias. See `aos read 'aos:setup.md#documents-that-agents-need'`. (#563)
+- **`aos doctor` names the missing document of a role.** It named only the setting. (#563)
+
 ## v0.10.41 — 2027-01-02
 
 No repository change is required. The skills did not change.

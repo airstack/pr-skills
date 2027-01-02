@@ -5,7 +5,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 
 import aos
-from aos.host.catalog import DOCUMENT_READ, EARLY_COMMANDS, UNLOGGED
+from aos.host.catalog import DOCUMENT_READ, DOCUMENTS, EARLY_COMMANDS, UNLOGGED
 from aos.host.cli import installed_commands, main
 from aos.observe import log, reader
 from tests.test_logging import LoggingCase
@@ -65,7 +65,7 @@ CASES = {
     "pr tests": ("pr tests --invalid", 2),
     "pr tests publish": ("pr tests publish --invalid", 2),
     "read": ("read --dirs", 0),
-    **{cmd: (cmd + " --invalid", 2) for cmd in ("memory", "memory list", "memory read", "memory write", "memory delete", "report session")},
+    **{cmd: (cmd + " --invalid", 2) for cmd in ("docs list", "docs check", "memory", "memory list", "memory read", "memory write", "memory delete", "report session")},
     "report": ("report --invalid", 2),
     "seat list": ("seat list", 0),
     "seat protocol": ("seat protocol --invalid", 2),
@@ -79,7 +79,7 @@ CASES = {
 
 class Coverage(LoggingCase):
     def check_paths(self, registry):
-        paths = set(registry.commands) | set(EARLY_COMMANDS) | set(UNLOGGED) | {DOCUMENT_READ}
+        paths = set(registry.commands) | set(EARLY_COMMANDS) | set(UNLOGGED) | {DOCUMENT_READ, *DOCUMENTS}
         self.assertEqual(set(CASES) | set(UNLOGGED), paths)
         self.assertFalse(CASES.keys() & UNLOGGED.keys())
 
@@ -155,7 +155,7 @@ class Coverage(LoggingCase):
             with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
                 self.assertEqual(main([flag]), 0)
             nouns = {p.split()[0] for p in installed_commands().parsers}
-            nouns.update({"git", "gh", "setup", "doctor", "read", "serve", "link", *EARLY_COMMANDS})
+            nouns.update({"git", "gh", "setup", "docs", "doctor", "read", "serve", "link", *EARLY_COMMANDS})
             self.assertIn("Commands: project init, project restore, " + ", ".join(sorted(nouns)) + ".", out.getvalue())
         inbox = self.cli("inbox", "-h")["result"]
         self.assertIn("inbox --wait  Block until mail or news arrives.", inbox)

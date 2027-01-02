@@ -29,6 +29,7 @@ def registrations(entries):
 
 DOCTOR = "doctor"
 DOCUMENT_READ = "read"
+DOCUMENTS = ("docs list", "docs check")
 UNLOGGED = {
     "serve": "machine service",
     "link": "machine service",
