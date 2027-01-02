@@ -45,7 +45,7 @@ def inspect(store, adapter, op, policy, reader=None):
         outcome = adapter.inspect_action(attempt)
     except Exception:
         outcome = Outcome("uncertain", "inspection unavailable")
-    status, completed, ended = apply_step(
+    outcome, status, completed, ended = apply_step(
         store, "action.finished", attempt, outcome, policy, True, reader, actor=row["actor"]
     )
     return result(op, status, outcome, row["subject"], attempt, completed, ended, inspecting=True)
@@ -366,7 +366,7 @@ def run(host, call, action, apply, warnings):
         apply_step(store, "action.released", r, **context)
         raise
     try:
-        status, completed, ended = apply_step(
+        outcome, status, completed, ended = apply_step(
             store, "action.finished", attempt, outcome, policy, False,
             None if call.operator else r.token.seat, **context
         )

@@ -64,6 +64,7 @@ class Outcome:
     review_id: int | None = None
     observed_head: str = ""
     head: str = ""
+    train: str = ""
 
 
 @dataclass(frozen=True)

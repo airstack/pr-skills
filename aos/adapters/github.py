@@ -1545,7 +1545,10 @@ class Github:
                         return Outcome("uncertain", "GitHub does not show clearly which PR merged this head")
                     if train:
                         # Another PR brought this head in. The seat's request did nothing.
-                        return Outcome("absent", f"merged through #{train}, not by this attempt", True)
+                        return Outcome(
+                            "absent", f"merged through #{train}, not by this attempt", True,
+                            train=a["topic"].removesuffix(number) + str(train),
+                        )
                     return Outcome(
                         "confirmed",
                         f"commit {row['merge_commit_sha']} · observed target {row['base']['ref']}",

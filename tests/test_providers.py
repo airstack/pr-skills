@@ -660,7 +660,13 @@ class Providers(unittest.TestCase):
         event, = self.merges()
         self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
 
-    def own_merge(self, status, **remote):
+    def test_inspection_names_the_train_that_the_poll_missed(self):
+        train = dict(number=40, merged_at=iso(time.time() - 60), base=dict(ref="main"))
+        self.own_merge("train", seen=[], containing=[train])
+        event, = self.merges()
+        self.assertEqual((event["train"], event["seat"]), ("pr:sample/project#40", "system"))
+
+    def own_merge(self, status, seen=((40, 2, "main"),), **remote):
         """A seat's merge of PR 12 that has no known result."""
         self.own()
         self.scan()
@@ -668,7 +674,7 @@ class Providers(unittest.TestCase):
                 self.assertRaises(Failure) as error:
             self.call("pr", "merge", "12", "--head", "a"*40, actor=1)
         self.assertEqual(error.exception.code, "UNCERTAIN")
-        self.merged_remotely(*[] if status == "confirmed" else [(40, 2, "main")])
+        self.merged_remotely(*() if status == "confirmed" else seen)
         self.scan()
         self.assertEqual(self.one("SELECT count(*) FROM workflow"), 0)
         operation = error.exception.details["attempt"]
@@ -688,6 +694,8 @@ class Providers(unittest.TestCase):
                 self.call("pr", "merge", "--inspect", operation, actor=1)
             except Failure as exc:
                 self.assertEqual(exc.details["status"], "absent")
+                if status == "train":
+                    self.assertIn("not by this attempt", exc.details["proof"])
 
     def test_own_merge_confirmed_late_is_the_only_record(self):
         self.own_merge("confirmed")

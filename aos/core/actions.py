@@ -296,12 +296,24 @@ def observed_merge(tx, topic, head, merged_at, train):
     )
 
 
-def held_train(db, operation):
-    row = db.execute(
-        """SELECT json_extract(f.details,'$.held_merge') FROM actions a JOIN facts f ON f.topic=a.subject
+def weigh(tx, operation, outcome):
+    """Join what the poll and the inspection know about a train. Either can read less than the other."""
+    row = tx.db.execute(
+        """SELECT f.host,f.resource,f.object,json_extract(f.details,'$.held_merge') AS held
+           FROM actions a JOIN facts f ON f.topic=a.subject
            WHERE a.id=? AND a.action='pr merge' AND f.kind='state' AND f.deleted=0""", (operation,)
     ).fetchone()
-    return row and row[0]
+    if not row or row["held"] is None:
+        return outcome
+    if outcome.train and not row["held"]:
+        tx.db.execute(
+            "UPDATE facts SET details=json_set(details,'$.held_merge',?) WHERE host=? AND resource=? AND object=?",
+            (outcome.train, *tuple(row)[:3]),
+        )
+    elif row["held"] and outcome.status == "confirmed":
+        return replace(outcome, status="absent", settled=True, train=row["held"],
+                       proof=f"merged through {row['held']}, not by this attempt")
+    return outcome
 
 
 def held_merge(tx, topic):
@@ -320,12 +332,15 @@ def held_merge(tx, topic):
 
 
 def finish(tx, actor, attempt, outcome, policy, inspect, reader):
+    """Return the outcome that was stored, its status, the completed assignments and the notes."""
+    if inspect:
+        outcome = weigh(tx, attempt.operation, outcome)
+    return outcome, *record(tx, attempt, outcome, policy, inspect, reader)
+
+
+def record(tx, attempt, outcome, policy, inspect, reader):
     """`reader` is the seat whose receipt reports this result. Recovery has none."""
     db = tx.db
-    if inspect and outcome.status == "confirmed" and (train := held_train(db, attempt.operation)):
-        # The inspection can read less than the poll did. The poll's positive evidence wins.
-        outcome = replace(outcome, status="absent", settled=True,
-                          proof=f"merged through {train}, not by this attempt")
     status = sync.record(
         tx,
         attempt,
