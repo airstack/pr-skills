@@ -3,6 +3,7 @@
 import json
 import os
 import random
+lazy import re
 from contextlib import ExitStack
 from dataclasses import replace
 from aos.sdk import Source
@@ -155,6 +156,34 @@ def prepare(store, adapter, source, item, before=None):
     return item, (key, rev)
 
 
+def lookups(error):
+    found = re.search(r"train lookup (\d+)", error or "")
+    return int(found[1]) if found else 0
+
+
+def containing(store, adapter, source, items, error):
+    """Name the PR that brought each newly merged PR in. Only such a PR costs a request.
+
+    `error` is the last poll error. It keeps the count of failed lookups, also through other failures.
+    """
+    lookup = getattr(adapter, "train", None)
+    trains = {}
+    for item, _ in items:
+        if lookup and item and imports.newly_merged(store.db, source, item):
+            try:
+                trains[item.object] = lookup(source, item.facts)
+            except Exception as exc:
+                if getattr(exc, "limited_until", None):
+                    raise
+                failed = lookups(error) + 1
+                # Retry the poll, but a lasting failure must not hide the merge.
+                if failed <= 3:
+                    cause = getattr(exc, "poll_diagnostic", None) or type(exc).__name__
+                    exc.poll_diagnostic = f"train lookup {failed} · {cause}"
+                    raise
+    return trains
+
+
 def log_failure(root, topic, cause):
     """Hourly private segments share the project log age and size sweep."""
     now = time.time()
@@ -186,6 +215,8 @@ def refresh(store, key, adapter, duration=45, interval=60):
 
     def fail(tx, cause):
         check(tx.db, lease, cursor)
+        if (count := lookups(feed["error"])) and not lookups(cause):
+            cause += f" · train lookup {count}"
         delay = random.uniform(0.8, 1.2) * min(900, 2 ** min(feed["failures"], 10))
         tx.db.execute("UPDATE sources SET due=? WHERE id=?", (time.time() + delay, key))
         tx.db.execute(
@@ -222,6 +253,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
             prepare(store, adapter, source, item, before)
             for item in {i.object: i for i in page.items}.values()
         ]
+        trains = containing(store, adapter, source, items, feed["error"])
 
         def commit(batch, final):
             with ExitStack() as stack:
@@ -250,7 +282,7 @@ def refresh(store, key, adapter, duration=45, interval=60):
                 def write(tx):
                     check(tx.db, lease, cursor)
                     for item, files in staged:
-                        imports.accept(tx, source, item, files, page.observed)
+                        imports.accept(tx, source, item, files, page.observed, trains.get(item.object, ""))
                     added = sum(item.kind == "earlier" for item, _ in staged)
                     # The first scan can take several polls. All use the same start.
                     # A start that did not fit is gone for good.

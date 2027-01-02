@@ -583,6 +583,35 @@ RESOURCES = frozenset({
 })
 
 
+UNCLEAR = 0
+
+
+def containing(client, repo, number, head, target, merged_at):
+    """The PR whose merge brought `head` into the target branch. None for a merge of its own, or UNCLEAR.
+
+    GitHub merges the PR of a branch first. A second or more later it marks every PR whose head is in that branch.
+    Two PRs that merged in the same second can name each other, so that order proves nothing.
+    """
+    merged = []
+    for page in range(1, 6):
+        rows = client(f"repos/{repo}/commits/{head}/pulls?per_page={SIZE}&page={page}")
+        merged += [
+            (timestamp(row["merged_at"]), row["number"]) for row in rows
+            if row["number"] != number and row["merged_at"] and row["base"]["ref"] == target
+            and timestamp(row["merged_at"]) <= merged_at
+        ]
+        if len(rows) < SIZE:
+            break
+    else:
+        return UNCLEAR
+    if not merged:
+        return None
+    merged.sort()
+    if merged[0][0] == merged_at or len(merged) > 1 and merged[0][0] == merged[1][0]:
+        return UNCLEAR
+    return merged[0][1]
+
+
 READY = """mutation($id:ID!) {
   markPullRequestReadyForReview(input:{pullRequestId:$id}) { pullRequest { id } }
 }"""
@@ -826,6 +855,12 @@ class Github:
             behind_by=cache.get("behind_by"),
             strict=cache.get("strict"),
         ), cache
+
+    def train(self, source, facts):
+        """The topic of the PR whose merge brought this head in, or ""."""
+        number = containing(self.client, source.repo, int(source.number), facts["head"],
+                            facts["target"], facts["merged_at"])
+        return source.topic.removesuffix(str(source.number)) + str(number) if number else ""
 
     def summaries(self, sources):
         from .github_summary import summaries
@@ -1504,6 +1539,16 @@ class Github:
                 if row["merged"] and row["head"]["sha"] == head:
                     if not row.get("merge_commit_sha"):
                         return unknown
+                    train = containing(client, a["repo"], int(number), head, row["base"]["ref"],
+                                       timestamp(row["merged_at"]))
+                    if train == UNCLEAR:
+                        return Outcome("uncertain", "GitHub does not show clearly which PR merged this head")
+                    if train:
+                        # Another PR brought this head in. The seat's request did nothing.
+                        return Outcome(
+                            "absent", f"merged through #{train}, not by this attempt", True,
+                            train=a["topic"].removesuffix(number) + str(train),
+                        )
                     return Outcome(
                         "confirmed",
                         f"commit {row['merge_commit_sha']} · observed target {row['base']['ref']}",

@@ -39,12 +39,12 @@ class GithubRecovery(unittest.TestCase):
             claims.BOOT,
         )
 
-    def lost(self, attempt, response):
-        client = Mock(side_effect=[APIError("HTTP 503"), dict(id=9), response])
+    def lost(self, attempt, response, *more):
+        client = Mock(side_effect=[APIError("HTTP 503"), dict(id=9), response, *more])
         adapter = Github(None, client=client)
         self.assertEqual(adapter.execute(attempt, 2).status, "uncertain")
         outcome = adapter.inspect_action(attempt)
-        self.assertEqual(len(client.call_args_list), 3)
+        self.assertEqual(len(client.call_args_list), 3 + len(more))
         for call in client.call_args_list[1:]:
             self.assertEqual(len(call.args), 1)
         return outcome, client.call_args.args[0]
@@ -208,10 +208,13 @@ class GithubRecovery(unittest.TestCase):
             replace(attempt, until=time.monotonic() + 60),
         ):
             self.assertFalse(self.lost(pending, row)[0].settled)
-        self.assertEqual(
-            self.lost(attempt, dict(row, merged=True, merge_commit_sha="abc"))[
-                0
-            ].status,
-            "confirmed",
-        )
+        merged = dict(row, merged=True, merge_commit_sha="abc", merged_at="2030-01-01T00:00:09Z")
+        train = dict(number=40, merged_at="2030-01-01T00:00:07Z", base=dict(ref="main"))
+        self.assertEqual(self.lost(attempt, merged, [])[0].status, "confirmed")
+        self.assertEqual(self.lost(attempt, merged, [dict(train, merged_at=merged["merged_at"])])[0].status,
+                         "uncertain")
+        result, path = self.lost(attempt, merged, [train])
+        self.assertEqual((result.status, result.proof), ("absent", "merged through #40, not by this attempt"))
+        self.assertIn(f"commits/{HEAD}/pulls", path)
+        self.assertEqual(self.lost(attempt, merged, APIError("HTTP 503"))[0].status, "uncertain")
         self.assertFalse(self.lost(attempt, dict(row, id=99))[0].settled)

@@ -5,7 +5,7 @@ import json
 import re
 import time
 
-from . import mail, router, seats, sync, verdicts
+from . import actions, mail, router, seats, sync, verdicts
 from .observed import UNHEARD, record_head, superseded
 from .store import Failure
 from aos.sdk import Outcome
@@ -23,6 +23,21 @@ def previous(db, source, item):
         "SELECT * FROM facts WHERE host=? AND resource=? AND object=?",
         object_key(source, item),
     ).fetchone()
+
+
+def newly_merged(db, source, item):
+    """GitHub reports a merge that AOS did not know. A PR first seen after its merge is not new."""
+    if item.kind != "state" or not item.facts.get("merged") or not source.topic.startswith("pr:"):
+        return False
+    if actions.merge_recorded(db, source.topic):
+        return False
+    if old := previous(db, source, item):
+        return not old["deleted"] and not json.loads(old["details"]).get("merged")
+    # A seat created it, and it merged before the first poll.
+    return db.execute(
+        """SELECT 1 FROM workflow w JOIN topics t ON t.id=w.topic
+           WHERE w.topic=? AND w.category='created' AND t.ended_at IS NULL""", (source.topic,)
+    ).fetchone() is not None
 
 
 def classification(source, item, project):
@@ -136,7 +151,7 @@ def comment(tx, source, item, staged):
     return key
 
 
-def accept(tx, source, item, files, observed):
+def accept(tx, source, item, files, observed, train=""):
     db = tx.db
     key = object_key(source, item)
     old = previous(db, source, item)
@@ -229,6 +244,16 @@ def accept(tx, source, item, files, observed):
                     )
                 ],
             )
+        if old and (held := json.loads(old["details"]).get("held_merge")) is not None:
+            details = dict(details, held_merge=held)
+        if newly_merged(db, source, item):
+            if actions.merging(db, source.topic):
+                # The seat's own receipt can still record this merge.
+                details = dict(details, held_merge=train)
+            else:
+                actions.observed_merge(
+                    tx, source.topic, item.facts.get("head", ""), item.facts.get("merged_at"), train
+                )
         status = "merged" if item.facts.get("merged") else item.facts["state"]
         head = item.facts.get("head", "")
         ended_at = item.facts.get("merged_at") or item.facts.get("closed_at")

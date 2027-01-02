@@ -122,6 +122,9 @@ class Telemetry(unittest.TestCase):
             ("pr approve", dict(head=head)), ("pr ready", dict(head="private")), ("private", dict(head=head)),
             ("pr tests publish", dict(head=head, state="success", context="private")),
             ("pr tests publish", dict(head=head, state=["private"])),
+            ("pr merge", dict(head=head, merged_at=5, train="pr:8")),
+            ("pr merge", dict(head=head, observed=True, merged_at=5.0, train="pr:org/project#8")),
+            ("pr merge", dict(head=head, observed=True, merged_at="private", train="private")),
         ), 1):
             event = dict(id=str(seq), seq=seq, type="workflow.recorded", topic="pr:7", call="test",
                          seat_id=None, execution=None, recorded_at=1, v=1,
@@ -129,13 +132,16 @@ class Telemetry(unittest.TestCase):
             db.execute("INSERT INTO events(seq,payload) VALUES(?,?)", (seq, json.dumps(event)))
         db.commit()
         with redirect_stdout(io.StringIO()) as out:
-            history(root, {}, dict(high=5))
+            history(root, {}, dict(high=8))
         self.assertNotIn("private", out.getvalue())
         rows = json.loads(out.getvalue().splitlines()[1])["history"]
         self.assertEqual([(r.get("action"), r.get("head"), r.get("state")) for r in rows], [
             ("approve", head, None), ("ready", None, None), (None, None, None),
             ("tests-publish", head, "success"), ("tests-publish", head, None),
+            *[("merge", head, None)]*3,
         ])
+        self.assertEqual([{k: r[k] for k in ("observed", "merged_at", "train") if k in r} for r in rows[5:]],
+                         [{}, dict(observed=True, merged_at=5.0, train="pr:org/project#8"), dict(observed=True)])
 
     def test_start_checkpoint(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
