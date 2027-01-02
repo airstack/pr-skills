@@ -324,9 +324,12 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(titles(), ["Before", "Late", "Unseen"])  # The issue is open.
         self.end_topic(now - 5)
         offer = self.enterContext(patch.object(self.host.store.history, "offer"))
+        counter = lambda: self.db.execute("SELECT counter FROM seats WHERE id=?", (self.seat,)).fetchone()[0]
+        before = counter()
         self.end_questions(now + 3700)
         self.assertEqual(titles(), ["Late", "Unseen"])
         self.assertEqual(self.questions(), ["Late"])
+        self.assertEqual(counter(), before + 1)
         closed, = [e for call in offer.call_args_list for e in call.args[0] if e["type"] == "inbox.closed"]
         self.assertEqual((closed["seat_id"], closed["data"]["reason"]), (self.seat, "released"))
         # The first view gives the seat an hour. A view after its last activity does not count.

@@ -72,9 +72,11 @@ Another seat that is assigned to the topic, such as a reviewer, gets a comment t
 Its copy closes without a line when the inbox showed it and the thread of the seat ended.
 
 When the PR or issue ended more than one hour ago, AOS ends the reply duty of the comments from before the end. Its
-regular maintenance does this in steps. A comment leaves the inbox if you acknowledged it, or if your inbox showed it more than
-one hour ago. A comment that you have not seen stays as information. A comment that somebody wrote or edited after the
-end is a question. If the PR or issue opens again, AOS does not restore an ended duty.
+regular maintenance does this in steps. A comment leaves the inbox if you acknowledged it, or if your inbox showed it
+more than one hour ago. The first line of a long comment counts as shown. AOS also counts a view whose output was
+lost, such as the output of a background command, if the seat used AOS after it. A comment that your inbox has not
+shown stays as information. A comment that somebody wrote or edited after the end is a question. If the PR or issue
+opens again, AOS does not restore an ended duty.
 
 Comments from before the first command that made AOS watch the topic, such as `aos board assign` or `aos inbox follow`,
 are history. They ask nobody and wake nobody, also if they name a seat. The owner sees one line, once, at its first

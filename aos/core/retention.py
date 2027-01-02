@@ -112,6 +112,7 @@ class Questions:
                 tx.event("inbox.closed", row["subject"], row["rev"], seat=row["seat"], topic=row["topic"],
                          cause=event, reason="released")
         for seat in ended:
+            db.execute("UPDATE seats SET counter=counter+1 WHERE id=?", (seat,))
             waits.clear_if_finished(tx, seat)
 
 
