@@ -267,29 +267,34 @@ class EarlierComments(unittest.TestCase):
         self.assertEqual(self.questions(), ["State of each item", "Which head? " + alias])
         self.assertIn("STRANDED", self.call("inbox", actor=0))
 
+    def end_questions(self, at, limit=32):
+        retention.batch(self.host.store, lambda: None, retention.Questions(at), at, limit)
+
+    def end_topic(self, at):
+        self.db.execute("UPDATE topics SET ended_at=? WHERE id LIKE 'issue:%#13'", (at,))
+
     def test_questions_end_with_their_topic(self):
         self.client.save([])
         self.own()
         self.scan()
+        now = time.time()
         alias = self.one(f"SELECT alias FROM seats WHERE id='{self.seat}'")
-        self.client.save([self.row(7, created=0, body="Read"), self.row(8, created=0, body="Unread"),
-                          self.row(9, created=0, body="Named " + alias), self.row(10, created=0, body="Late")])
+        # The end comes before the poll that reads these comments.
+        self.client.save([self.row(7, created=-9, body="Read"), self.row(8, created=-9, body="Unread"),
+                          self.row(9, created=-9, body="Named " + alias), self.row(10, created=-2, body="Late"),
+                          self.row(11, created=-9, updated=-2, body="Edited late")])
         self.scan()
         number = lambda title: "m%d" % self.one(
             f"SELECT number FROM messages m JOIN mail p ON p.subject=m.id WHERE p.title='{title}'")
         self.call("ack", number("Read"))
         self.call("inbox", "ask", "board:main", "Local? " + alias, actor=0)
-        now = time.time()
-        sweep = lambda at: self.host.store.write(lambda tx: mail.end_questions(tx, at, 16))
-        sweep(now + 9000)
-        self.assertEqual(len(self.questions()), 5)  # The issue is open.
-        self.db.execute("UPDATE topics SET ended_at=? WHERE id LIKE 'issue:%#13'", (now,))
-        self.db.execute("UPDATE mail SET created=? WHERE title='Late'", (now + 1,))
-        self.db.execute("UPDATE mail SET created=? WHERE visibility='import' AND title!='Late'", (now - 1,))
-        sweep(now + 3500)
-        self.assertEqual(len(self.questions()), 5)
-        sweep(now + 3700)
-        self.assertEqual(self.questions(), ["Late", "Local? " + alias])
+        self.end_questions(now + 9000)
+        self.assertEqual(len(self.questions()), 6)  # The issue is open.
+        self.end_topic(now - 5)
+        self.end_questions(now + 3500)
+        self.assertEqual(len(self.questions()), 6)
+        self.end_questions(now + 3700)
+        self.assertEqual(self.questions(), ["Edited late", "Late", "Local? " + alias])
         text = self.call("inbox")
         self.assertNotIn(number("Read") + " ", text)
         for title in ("Unread", "Named " + alias):
@@ -300,6 +305,28 @@ class EarlierComments(unittest.TestCase):
         text = self.call("inbox")
         self.assertNotIn("Unread", text)
         self.assertNotIn("Named", text)
+
+    def test_questions_are_found_outside_the_write_and_checked_again_inside(self):
+        self.client.save([])
+        self.own()
+        self.scan()
+        now = time.time()
+        self.client.save([self.row(7, created=-9, body="One"), self.row(8, created=-9, body="Two")])
+        self.scan()
+        self.end_topic(now - 5)
+        clock = retention.Questions(now + 3700)
+        clock.find(self.db, 32)
+        self.assertEqual(len(clock.found), 2)
+        queries = []
+        self.db.set_trace_callback(queries.append)
+        self.addCleanup(self.db.set_trace_callback, None)
+        self.host.store.write(lambda tx: clock(tx, now, 1))
+        # Inside the write, each search names one event.
+        self.assertTrue(all("o.event=" in q for q in queries if "visibility='import'" in q))
+        self.assertEqual(len(self.questions()), 1)
+        self.end_topic(None)  # Somebody reopened it before the next write.
+        self.host.store.write(lambda tx: clock(tx, now, 32))
+        self.assertEqual(len(self.questions()), 1)
 
     def test_released_assignment_passes_the_comment_on(self):
         # An earlier finished assignment on the issue must not close it.

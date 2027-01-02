@@ -345,36 +345,6 @@ def expire_obligations(tx, now, limit):
     return len(due) == limit
 
 
-# A seat can still answer a question that came just before the end.
-ENDED_SECONDS = 3600
-
-
-def end_questions(tx, now, limit):
-    """A GitHub comment from before the end of its PR or issue asks for no reply any more.
-
-    An acknowledged copy closes. An unread copy stays open as information. Each one still accepts a reply.
-    """
-    db = tx.db
-    due = db.execute(
-        """SELECT o.event,o.seat FROM obligations o CROSS JOIN messages m ON m.id=o.subject
-           CROSS JOIN topics t ON t.id=m.topic CROSS JOIN mail p ON p.subject=o.subject AND p.rev=o.rev
-           WHERE o.closed IS NULL AND o.needs_response AND t.ended_at<=?
-           AND p.visibility='import' AND p.kind='ask' AND p.created<=t.ended_at LIMIT ?""",
-        (now - ENDED_SECONDS, limit),
-    ).fetchall()
-    for event, _ in due:
-        db.execute("DELETE FROM obligation_reasons WHERE event=? AND closure=?", (event, tx.routing.reply))
-        db.execute(
-            """UPDATE obligations SET needs_response=0,urgent=0,
-               closed=CASE WHEN acknowledged IS NOT NULL THEN 'ack' END WHERE event=?""", (event,),
-        )
-    if due:
-        from . import waits
-        for seat in {row[1] for row in due}:
-            waits.clear_if_finished(tx, seat)
-    return len(due) == limit
-
-
 def follow(tx, topic, condition, board, lane, *, directive=""):
     if topic.startswith("@"):
         raise Failure("USAGE", message="Direct topics cannot be followed")

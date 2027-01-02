@@ -9,9 +9,10 @@ No repository change is required. The skills did not change.
 
 - **Comments on a finished PR or issue no longer wait for a reply.** Each GitHub comment without an AOS marker is a question
   for the seats that work on the topic. After the merge it stayed "reply required" for 30 days. A busy lead had more
-  than 200 of them, and `aos inbox` began to fail with `BUDGET`. Now the duty ends one hour after the PR or issue ended. A
-  comment that you acknowledged leaves the inbox. One that you did not acknowledge stays as information. The first
-  maintenance sweep after the update also does this for old comments. (#559)
+  than 200 of them, and `aos inbox` began to fail with `BUDGET`. Now the duty ends when the PR or issue ended more than one
+  hour ago. A comment that you acknowledged leaves the inbox. One that you did not acknowledge stays as information. A
+  comment that somebody wrote or edited after the end is still a question. The maintenance sweep does this in steps of 32 every
+  five minutes, so a long list takes some hours after the update. (#559)
 
 ## v0.10.39 — 2027-01-02
 
