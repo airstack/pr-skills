@@ -3,6 +3,7 @@
 import io
 import json
 import os
+from pathlib import Path
 import shlex
 import sqlite3
 import subprocess
@@ -126,6 +127,25 @@ class Many(CoordinationCase):
         known = {r[0] for r in self.db.execute("SELECT name FROM files")}
         bodies = self.host.store.root / "messages/bodies"
         self.assertEqual([x.name for x in bodies.iterdir() if "messages/bodies/" + x.name not in known], [])
+
+    def test_a_failed_cleanup_does_not_change_what_was_saved(self):
+        crew = self.crew(9)
+        original, unlink, refused = many.save, Path.unlink, []
+
+        def late(*args):
+            self.retire("p2")
+            return original(*args)
+
+        def refuse(path, **options):
+            if path.suffix == ".stage" or path.parent.name != "bodies":
+                return unlink(path, **options)
+            refused.append(path)
+            raise PermissionError
+        with patch.object(many, "save", late), patch.object(Path, "unlink", refuse):
+            receipt = self.run_as("a", "inbox", "send", *crew, TEXT)
+        self.assertEqual(len(refused), 1)
+        self.assertTrue(receipt.startswith("8 saved"), receipt)
+        self.assertEqual(self.mail(), [x for x in crew if x != crew[2]])
 
     def test_mentions_add_no_copies(self):
         crew = self.crew(3)

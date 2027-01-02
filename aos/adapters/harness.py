@@ -185,6 +185,8 @@ class Harness:
             return before, None
         if not allowed:
             raise WakeNotReserved()
+        # The reservation can take time to commit. From here the send and its check have their full time.
+        deadline = max(deadline, time.monotonic() + seconds)
         timeout = min(5, remaining())
         try:
             route.send(thread, message, timeout, alias=alias)

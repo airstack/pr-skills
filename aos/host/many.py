@@ -1,6 +1,6 @@
 """One command that sends the same mail to several seats: one direct message each."""
 
-from contextlib import ExitStack, closing
+from contextlib import ExitStack, closing, suppress
 from dataclasses import dataclass, replace
 import json
 import re
@@ -86,7 +86,9 @@ def save(store, write, posts):
             if alias in skipped:
                 # No message refers to this text. The lock of its file is still ours.
                 for file in plan.publication.files:
-                    (store.root / file.name).unlink(missing_ok=True)
+                    # The messages are saved. The sweep removes what stays here.
+                    with suppress(OSError):
+                        (store.root / file.name).unlink()
     return rows, skipped
 
 

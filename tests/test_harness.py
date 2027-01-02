@@ -141,6 +141,17 @@ class Wake(unittest.TestCase):
         route.send.assert_called_once_with("target", "AOS: owner has 3 pending inbox items. Run `aos inbox`.",
                                            5, alias="owner")
 
+    def test_slow_commit_of_the_reservation_keeps_the_full_time_to_verify(self):
+        clock, late = time.monotonic, [0]
+
+        def gate(**_):
+            late[0] = 6  # Four of ten seconds are left, and five are necessary.
+            return True
+        with patch("aos.adapters.harness.time.monotonic", lambda: clock() + late[0]):
+            self.assertEqual(self.wake(gate, seconds=5)[0], self.after)
+        self.assertGreater(self.provider.send.call_args.args[2], 4.9)
+        self.assertGreater(self.provider.observe.call_args.args[1], 4.8)
+
     def test_no_dispatch_without_dormancy_reservation_and_budget(self):
         gate = Mock(return_value=False)
         busy = dict(availability="working")
