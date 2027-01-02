@@ -18,7 +18,7 @@ from .catalog import RUNTIME_SECTIONS
 lazy from aos.adapters.harness import worker_environment
 lazy from aos.core import claims, waits, retention, polling, router, sync as state_sync
 lazy from aos.core import fallback
-from aos.core.store import Store, Failure
+from aos.core.store import Store, Failure, uid
 from aos.observe.store import Writer
 lazy from . import poll, projects, sync, actions, reach
 lazy from .wait import wait
@@ -58,10 +58,10 @@ def checkpoint_due(store, seconds):
         return False
 
 
-def checkpoint(store, project, seconds):
+def checkpoint(store, project, seconds, reserved=None):
     if not checkpoint_due(store, seconds):
         return
-    lease = store.write(lambda tx: claims.acquire(tx, "checkpoint", project, claims.identity(), CHECKPOINT_LEASE))
+    lease = store.write(lambda tx: claims.acquire(tx, "checkpoint", project, claims.identity(), CHECKPOINT_LEASE, reserved))
     if not lease:
         return
     try:
@@ -82,6 +82,7 @@ def checkpoint(store, project, seconds):
 def work(store, layers, project):
     key = layers["key"]
     duration = layers["lease"]
+    reserved = layers.get("reserved")
     if key == "threads":
         reach.refresh(store, layers.providers[layers.providers.slots["harness"]],
                       layers["machine"]["listener_grace"], force=layers["force"], started_at=layers.get("duty_started"))
@@ -90,7 +91,7 @@ def work(store, layers, project):
         from aos.integrations.t3 import fallback as carrier
 
         fallback.run(store, layers["alias"], carrier, store.root.parents[1] / "t3", 
-                     layers["runtime"].get("t3", {}).get("mcp", "auto"))
+                     layers["runtime"].get("t3", {}).get("mcp", "auto"), reserved)
         return
     if key == "sweep":
         # A sweep comes first in a turn. Rare writes without a wait would never reach the checkpoint.
@@ -102,7 +103,7 @@ def work(store, layers, project):
             sweep(store.root, store.db, store.machine_id, memory["retention_days"], store=store)
         return
     if key is None:
-        checkpoint(store, project, layers["machine"]["checkpoint_seconds"])
+        checkpoint(store, project, layers["machine"]["checkpoint_seconds"], reserved)
         return
     adapter = layers.providers[layers["provider"]]
     if layers.get("inspection"):
@@ -111,15 +112,16 @@ def work(store, layers, project):
             adapter,
             layers["inspection"],
             state_sync.Policy(**layers["timing"]),
+            reserved,
         )
         return
     if layers.get("batch"):
-        poll.batch(store, key, adapter, duration, layers["interval"])
+        poll.batch(store, key, adapter, duration, layers["interval"], reserved)
         return
     if store.db.execute("SELECT 1 FROM feeds WHERE id=?", (key,)).fetchone():
-        poll.scan(store, key, adapter, duration, layers["interval"])
+        poll.scan(store, key, adapter, duration, layers["interval"], reserved)
         return
-    token = poll.claim(store, key, duration)
+    token = poll.claim(store, key, duration, reserved)
     if token:
         page = adapter.pull(key, token[1])
         poll.apply(
@@ -140,6 +142,11 @@ def own_file(found):
     return stat.S_ISREG(found.st_mode) and found.st_nlink == 1 and found.st_uid == os.geteuid()
 
 
+# A worker takes its lease only after its imports. Until then the reservation keeps the job from
+# the other waits. It covers a slow start and ends long before a normal lease if the worker dies.
+RESERVE_SECONDS = 15
+
+
 class Duties:
     def __init__(self, host, sources=(), *, slots=2):
         self.host = host
@@ -152,6 +159,7 @@ class Duties:
         self.batch = None
         self.helper = None
         self.prefer_inspection = True
+        self.reserved = {}
 
     def reap(self):
         """Forget finished workers. Return whether there was one."""
@@ -225,6 +233,21 @@ class Duties:
         return (seconds is not None and time.monotonic() >= self.checkpoint_at
                 and checkpoint_due(self.host.store, seconds))
 
+    def reserve(self, job, kind, key):
+        """Take the lease of a job for the worker that starts next. Return whether this wait got it."""
+        token = "reserved:" + uid()
+        seconds = min(RESERVE_SECONDS, self.host.policy.lease)
+        try:
+            lease = self.host.store.write(lambda tx: claims.acquire(tx, kind, key, token, seconds))
+        except Failure as exc:
+            # A wait must survive a busy database. The job stays due.
+            if exc.code not in ("STATE_BUSY", "BUDGET", "STORAGE", "STATE_FULL"):
+                raise
+            return False
+        if lease:
+            self.reserved[job] = token
+        return bool(lease)
+
     def turn(self, *, foreground=False, scan=True, reap=True):
         """Do the due work. Return whether a scan can find more work at once."""
         if reap:
@@ -277,14 +300,20 @@ class Duties:
             self.prefer_inspection = False
             key = inspection = due_action[0]
             self.sources[key] = due_action[1]
+            if not self.reserve(key, "inspect", key):
+                return more
         elif None not in self.active and self.checkpoint_due():
             key = None
             # A worker that dies leaves the file old. Do not start one each turn.
             self.checkpoint_at = (
                 time.monotonic() + host.layers["machine"]["checkpoint_seconds"]
             )
+            if not self.reserve(key, "checkpoint", host.store.project):
+                return more
         elif serving and "fallback" not in self.active and fallback.due(host.store):
             key = "fallback"
+            if not self.reserve(key, "carry", host.store.project):
+                return more
         elif scan and grace and "threads" not in self.active and self.threads_due():
             key = "threads"
         elif self.queue:
@@ -299,6 +328,7 @@ class Duties:
                     AND NOT (? AND coalesce(json_extract(f.spec,'$.host'),'')='github.com')""",
                     (key, time.time(), bool(polling.limited(host.store.root))),
                 ).fetchone()
+                or not self.reserve(key, "poll", key)
             ):
                 return more
         else:
@@ -313,7 +343,7 @@ class Duties:
                 ORDER BY s.due LIMIT 8""",
                 (time.time(), claims.BOOT, time.monotonic(),
                  bool(polling.limited(host.store.root))),
-            )
+            ).fetchall()  # An open cursor would keep the old view and block the reservation.
             busy = self.batch is not None and self.batch in self.active
             for key, source, batch in due:
                 batch = batch and machine["poll_seconds"] < 300
@@ -325,6 +355,10 @@ class Duties:
                     continue
                 provider = json.loads(source)["provider"]
                 if key not in self.active and provider in host.providers:
+                    # Another wait can take the job after this scan. Then try the next one.
+                    if not self.reserve(key, *(("batch", host.store.project) if batch else ("poll", key))):
+                        busy = busy or batch
+                        continue
                     if batch:
                         self.batch = key
                     elif key == self.batch:
@@ -333,7 +367,6 @@ class Duties:
                     break
             else:
                 return more
-            due.close()
         self.launch(key, inspection)
         return True
 
@@ -367,6 +400,7 @@ class Duties:
             },
             batch=key is not None and key == self.batch,
             inspection=inspection,
+            reserved=self.reserved.pop(key, None),
             timing=vars(host.policy),
         )
         if aos.trace and aos.trace.level == "trace":
